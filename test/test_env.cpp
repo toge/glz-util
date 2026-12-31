@@ -171,3 +171,19 @@ TEST_CASE("glaze env parses bool optional and vector") {
   REQUIRE(result->retry == 3);
   REQUIRE(result->values == std::vector<int>{1, 2, 3});
 }
+
+struct env_reflectable_struct {
+  int         number  = 0;
+  std::string message = "";
+};
+
+TEST_CASE("glaze env supports reflectable struct without meta") {
+  setenv("number", "42", 1);
+  setenv("message", "hello", 1);
+
+  auto const result = glz_util::from_env<env_reflectable_struct>();
+
+  REQUIRE(result.has_value());
+  REQUIRE(result->number == 42);
+  REQUIRE(result->message == "hello");
+}
