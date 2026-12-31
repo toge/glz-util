@@ -23,3 +23,7 @@ target_include_directories(all_test PRIVATE
 target_compile_features(all_test PRIVATE ${STD_CPP})
 
 add_test(NAME all_test COMMAND all_test -r junit)
+add_test(NAME json_schema_codegen_unknown_option COMMAND $<TARGET_FILE:json_schema_codegen> --unknown)
+set_tests_properties(json_schema_codegen_unknown_option PROPERTIES WILL_FAIL TRUE)
+add_test(NAME json_schema_codegen_double_dash COMMAND
+  $<TARGET_FILE:json_schema_codegen> -- ${CMAKE_CURRENT_SOURCE_DIR}/cli_simple_schema.json)
