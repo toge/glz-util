@@ -1,5 +1,6 @@
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "glaze/glaze.hpp"
@@ -115,6 +116,48 @@ TEST_CASE("glaze diff field diff list can be written as json") {
 
   REQUIRE_FALSE(ec);
   REQUIRE(output == R"([{"key":"NUMBER","before":"1","after":"2"},{"key":"MESSAGE","before":"\"old\"","after":"\"new\""}])");
+}
+
+struct diff_unordered_struct {
+  std::unordered_map<int, int> values{};
+};
+
+template <>
+struct glz::meta<diff_unordered_struct> {
+  using T = diff_unordered_struct;
+  static constexpr auto value = glz::object("values", &T::values);
+};
+
+TEST_CASE("glaze diff ignores unordered_map iteration order") {
+  auto before = diff_unordered_struct{};
+  auto after = diff_unordered_struct{};
+  for (int i = 0; i < 100; ++i) {
+    before.values.emplace(i, i * 2);
+    after.values.emplace(99 - i, (99 - i) * 2);
+  }
+
+  auto const diffs = glz_util::diff_members(before, after);
+
+  REQUIRE(diffs.empty());
+}
+
+struct diff_optional_float_struct {
+  std::optional<double> value{};
+};
+
+template <>
+struct glz::meta<diff_optional_float_struct> {
+  using T = diff_optional_float_struct;
+  static constexpr auto value = glz::object("value", &T::value);
+};
+
+TEST_CASE("glaze diff detects signed zero change inside optional") {
+  auto const before = diff_optional_float_struct{.value = -0.0};
+  auto const after = diff_optional_float_struct{.value = 0.0};
+
+  auto const diffs = glz_util::diff_members(before, after);
+
+  REQUIRE(diffs.size() == 1);
 }
 
 #endif

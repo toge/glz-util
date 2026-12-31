@@ -13,7 +13,7 @@
     - `glz::meta<T>`で定義したキー名を `argc/argv` から case-insensitive に読み込みます。
 - `glz_util::from_args<Opts, T>()`
     - `glz::opts` を指定した `argc/argv` 読み込み（例: JSON形式）に対応します。
-- `glz_util::print_members(value)`
+- `glz_util::print_members(value, std::cout)`
     - 構造体メンバー名と値を列挙して表示できます。
 - `glz_util::diff_members(before, after)`
     - 同型の2構造体を比較し、変更されたフィールドを `FieldDiff` の配列として返します。

@@ -1,8 +1,9 @@
-#ifndef __GLZ_UTIL_DIFF__
-#define __GLZ_UTIL_DIFF__
+#ifndef GLZ_UTIL_DIFF_HPP
+#define GLZ_UTIL_DIFF_HPP
 
 #include <concepts>
 #include <cstddef>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -48,6 +49,15 @@ auto get_field(T&& value) -> decltype(auto) {
 template <typename T, std::size_t IDX>
 using field_type_t = std::remove_cvref_t<decltype(get_field<IDX>(std::declval<T const&>()))>;
 
+template <typename T>
+inline constexpr bool contains_floating_point_v = std::is_floating_point_v<T>;
+
+template <typename T>
+inline constexpr bool contains_floating_point_v<std::optional<T>> = contains_floating_point_v<T>;
+
+template <typename T, typename Alloc>
+inline constexpr bool contains_floating_point_v<std::vector<T, Alloc>> = contains_floating_point_v<T>;
+
 template <typename T, std::size_t IDX = 0>
 consteval auto all_fields_json_writable() -> bool {
   if constexpr (IDX < glz::reflect<T>::size) {
@@ -68,20 +78,34 @@ auto write_field_json(std::string_view key, Field const& field) -> std::string {
   return std::move(*json);
 }
 
-template <typename T>
-auto serialize_fields(T const& value) -> std::vector<std::string> {
-  auto result = std::vector<std::string>{};
-  result.reserve(glz::reflect<T>::size);
+template <typename T, std::size_t IDX>
+auto collect_diffs(T const& before, T const& after, std::vector<FieldDiff>& diffs) -> void {
+  if constexpr (IDX < glz::reflect<T>::size) {
+    auto const& before_field = get_field<IDX>(before);
+    auto const& after_field = get_field<IDX>(after);
 
-  auto index = std::size_t{0};
-  glz::for_each_field(value, [&](auto const& field) {
-    auto const key = glz::reflect<T>::keys[index];
-    auto const key_sv = std::string_view{key.data(), key.size()};
-    result.push_back(write_field_json(key_sv, field));
-    ++index;
-  });
+    bool changed = true;
+    using field_type = field_type_t<T, IDX>;
+    if constexpr (!contains_floating_point_v<field_type> && std::equality_comparable<field_type>) {
+      changed = !(before_field == after_field);
+    }
 
-  return result;
+    if (changed) {
+      auto const key = glz::reflect<T>::keys[IDX];
+      auto const key_sv = std::string_view{key.data(), key.size()};
+      auto before_json = write_field_json(key_sv, before_field);
+      auto after_json = write_field_json(key_sv, after_field);
+      if (before_json != after_json) {
+        diffs.push_back(FieldDiff{
+          .key = std::string{key_sv},
+          .before = std::move(before_json),
+          .after = std::move(after_json),
+        });
+      }
+    }
+
+    collect_diffs<T, IDX + 1>(before, after, diffs);
+  }
 }
 
 }
@@ -96,27 +120,8 @@ auto serialize_fields(T const& value) -> std::vector<std::string> {
 template <typename T>
   requires (diff_internal::reflected_object<T> && diff_internal::all_fields_json_writable<T>())
 [[nodiscard]] auto diff_members(T const& before, T const& after) -> std::vector<FieldDiff> {
-  auto const after_fields = diff_internal::serialize_fields(after);
   auto diffs = std::vector<FieldDiff>{};
-
-  auto index = std::size_t{0};
-  glz::for_each_field(before, [&](auto const& before_field) {
-    auto const key = glz::reflect<T>::keys[index];
-    auto const key_sv = std::string_view{key.data(), key.size()};
-    auto const before_json = diff_internal::write_field_json(key_sv, before_field);
-    auto const& after_json = after_fields[index];
-
-    if (before_json != after_json) {
-      diffs.push_back(FieldDiff{
-        .key = std::string{key_sv},
-        .before = before_json,
-        .after = after_json,
-      });
-    }
-
-    ++index;
-  });
-
+  diff_internal::collect_diffs<T, 0>(before, after, diffs);
   return diffs;
 }
 
@@ -133,4 +138,4 @@ struct glz::meta<glz_util::FieldDiff> {
   );
 };
 
-#endif /* __GLZ_UTIL_DIFF__ */
+#endif /* GLZ_UTIL_DIFF_HPP */
