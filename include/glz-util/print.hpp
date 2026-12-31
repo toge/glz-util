@@ -39,6 +39,7 @@ auto print_members_impl(T const& value, std::ostream& os) -> void {
  * @param os 出力先ストリーム。
  */
 template <typename T>
+  requires (glz::reflectable<T> || glz::glaze_object_t<T>)
 auto print_members(T const& value, std::ostream& os) -> void {
   print_internal::print_members_impl<T, 0>(value, os);
 }

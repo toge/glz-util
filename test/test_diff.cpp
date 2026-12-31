@@ -141,4 +141,23 @@ TEST_CASE("glaze diff ignores unordered_map iteration order") {
   REQUIRE(diffs.empty());
 }
 
+struct diff_optional_float_struct {
+  std::optional<double> value{};
+};
+
+template <>
+struct glz::meta<diff_optional_float_struct> {
+  using T = diff_optional_float_struct;
+  static constexpr auto value = glz::object("value", &T::value);
+};
+
+TEST_CASE("glaze diff detects signed zero change inside optional") {
+  auto const before = diff_optional_float_struct{.value = -0.0};
+  auto const after = diff_optional_float_struct{.value = 0.0};
+
+  auto const diffs = glz_util::diff_members(before, after);
+
+  REQUIRE(diffs.size() == 1);
+}
+
 #endif

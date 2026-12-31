@@ -3,6 +3,7 @@
 
 #include <concepts>
 #include <cstddef>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -48,6 +49,15 @@ auto get_field(T&& value) -> decltype(auto) {
 template <typename T, std::size_t IDX>
 using field_type_t = std::remove_cvref_t<decltype(get_field<IDX>(std::declval<T const&>()))>;
 
+template <typename T>
+inline constexpr bool contains_floating_point_v = std::is_floating_point_v<T>;
+
+template <typename T>
+inline constexpr bool contains_floating_point_v<std::optional<T>> = contains_floating_point_v<T>;
+
+template <typename T, typename Alloc>
+inline constexpr bool contains_floating_point_v<std::vector<T, Alloc>> = contains_floating_point_v<T>;
+
 template <typename T, std::size_t IDX = 0>
 consteval auto all_fields_json_writable() -> bool {
   if constexpr (IDX < glz::reflect<T>::size) {
@@ -76,7 +86,7 @@ auto collect_diffs(T const& before, T const& after, std::vector<FieldDiff>& diff
 
     bool changed = true;
     using field_type = field_type_t<T, IDX>;
-    if constexpr (!std::is_floating_point_v<field_type> && std::equality_comparable<field_type>) {
+    if constexpr (!contains_floating_point_v<field_type> && std::equality_comparable<field_type>) {
       changed = !(before_field == after_field);
     }
 
