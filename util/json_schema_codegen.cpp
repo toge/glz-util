@@ -50,6 +50,10 @@ auto parse_arguments(int argc, char** argv) -> std::expected<std::optional<cli_o
       continue;
     }
 
+    if (arg.starts_with('-')) {
+      return std::unexpected("unknown option: " + std::string{arg});
+    }
+
     if (schema_was_set) {
       return std::unexpected("unexpected positional argument: " + std::string{arg});
     }

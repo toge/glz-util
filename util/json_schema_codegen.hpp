@@ -1,5 +1,5 @@
-#ifndef __GLZ_UTIL_JSON_SCHEMA_CODEGEN__
-#define __GLZ_UTIL_JSON_SCHEMA_CODEGEN__
+#ifndef GLZ_UTIL_JSON_SCHEMA_CODEGEN_HPP
+#define GLZ_UTIL_JSON_SCHEMA_CODEGEN_HPP
 
 #include <algorithm>
 #include <cctype>
@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "glaze/glaze.hpp"
+#include "glz-util/internal/json_escape.hpp"
 
 namespace glz_util::schema_codegen {
 
@@ -281,20 +282,69 @@ inline auto infer_enum_type(json_value const& schema, std::string_view path) -> 
     return std::unexpected(make_error(path, "`enum` must be a non-empty array"));
   }
 
-  auto const& first = values->front();
-  if (get_string(first) != nullptr) {
-    return std::string{"string"};
-  }
-  if (first.template get_if<uint64_t>() != nullptr || first.template get_if<int64_t>() != nullptr) {
-    return std::string{"integer"};
-  }
-  if (first.template get_if<double>() != nullptr) {
-    return std::string{"number"};
-  }
-  if (get_bool(first) != nullptr) {
-    return std::string{"boolean"};
+  enum class kind {
+    none,
+    string,
+    integer,
+    number,
+    boolean,
+  };
+
+  auto inferred = kind::none;
+  auto merge = [&](kind next) -> bool {
+    if (inferred == kind::none) {
+      inferred = next;
+      return true;
+    }
+    if (inferred == next) {
+      return true;
+    }
+    if ((inferred == kind::integer && next == kind::number) ||
+        (inferred == kind::number && next == kind::integer)) {
+      inferred = kind::number;
+      return true;
+    }
+    return false;
+  };
+
+  for (auto const& value : *values) {
+    if (value.template get_if<std::nullptr_t>() != nullptr) {
+      continue;
+    }
+    if (get_string(value) != nullptr) {
+      if (!merge(kind::string)) {
+        return std::unexpected(make_error(path, "unsupported `enum` value type"));
+      }
+    } else if (value.template get_if<uint64_t>() != nullptr ||
+               value.template get_if<int64_t>() != nullptr) {
+      if (!merge(kind::integer)) {
+        return std::unexpected(make_error(path, "unsupported `enum` value type"));
+      }
+    } else if (value.template get_if<double>() != nullptr) {
+      if (!merge(kind::number)) {
+        return std::unexpected(make_error(path, "unsupported `enum` value type"));
+      }
+    } else if (get_bool(value) != nullptr) {
+      if (!merge(kind::boolean)) {
+        return std::unexpected(make_error(path, "unsupported `enum` value type"));
+      }
+    } else {
+      return std::unexpected(make_error(path, "unsupported `enum` value type"));
+    }
   }
 
+  switch (inferred) {
+    case kind::string:
+      return std::string{"string"};
+    case kind::integer:
+      return std::string{"integer"};
+    case kind::number:
+      return std::string{"number"};
+    case kind::boolean:
+      return std::string{"boolean"};
+    case kind::none:
+      break;
+  }
   return std::unexpected(make_error(path, "unsupported `enum` value type"));
 }
 
@@ -310,7 +360,12 @@ class generator {
       return std::unexpected(std::move(root_type.error()));
     }
 
-    if (*root_type != path_to_type_["#"]) {
+    auto const is_generated_struct = std::ranges::any_of(
+      definitions_, [&](auto const& definition) {
+        return *root_type == definition.type_name ||
+               *root_type == "std::optional<" + definition.type_name + ">";
+      });
+    if (!is_generated_struct) {
       return std::unexpected(make_error("#", "top-level schema must describe an object"));
     }
 
@@ -331,7 +386,6 @@ class generator {
 
       output << "template <>\n";
       output << "struct glz::meta<" << definition.type_name << "> {\n";
-      output << "  using T = " << definition.type_name << ";\n\n";
 
       if (definition.fields.empty()) {
         output << "  static constexpr auto value = glz::object();\n";
@@ -339,7 +393,9 @@ class generator {
         output << "  static constexpr auto value = glz::object(\n";
         for (std::size_t index = 0; index < definition.fields.size(); ++index) {
           auto const& field = definition.fields[index];
-          output << "    \"" << field.json_name << "\", &T::" << field.member_name;
+          auto escaped_name = std::string{};
+          glz_util::internal::append_json_escaped(escaped_name, field.json_name);
+          output << "    \"" << escaped_name << "\", &" << definition.type_name << "::" << field.member_name;
           if (index + 1 < definition.fields.size()) {
             output << ",";
           }
@@ -378,10 +434,15 @@ class generator {
         return std::unexpected(std::move(resolved.error()));
       }
 
+      if (!active_ref_paths_.insert(resolved->path).second) {
+        return std::unexpected(make_error(resolved->path, "recursive `$ref` is not supported"));
+      }
       auto const ref_name_hint = !last_pointer_token(resolved->path).empty()
                                    ? last_pointer_token(resolved->path)
                                    : std::string{name_hint};
-      return resolve_type(*resolved->node, ref_name_hint, resolved->path);
+      auto const result = resolve_type(*resolved->node, ref_name_hint, resolved->path);
+      active_ref_paths_.erase(resolved->path);
+      return result;
     }
 
     auto type_names = collect_type_names(schema, path);
@@ -609,6 +670,7 @@ class generator {
   std::unordered_map<std::string, std::string> path_to_type_;
   std::unordered_set<std::string>          used_type_names_;
   std::unordered_set<std::string>          active_paths_;
+  std::unordered_set<std::string>          active_ref_paths_;
 };
 
 }  // namespace internal
@@ -644,4 +706,4 @@ inline auto generate_structs_from_json_schema_file(std::filesystem::path const& 
 
 }  // namespace glz_util::schema_codegen
 
-#endif /* __GLZ_UTIL_JSON_SCHEMA_CODEGEN__ */
+#endif /* GLZ_UTIL_JSON_SCHEMA_CODEGEN_HPP */
