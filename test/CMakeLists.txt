@@ -4,7 +4,7 @@ find_package(zfp CONFIG REQUIRED)
 find_path(ST_TREE_INCLUDE_DIRS "st_tree.h")
 find_path(TSL_HAT_TRIE_INCLUDE_DIRS "tsl/array-hash/array_growth_policy.h")
 
-file(GLOB test_src test_*.cpp)
+file(GLOB test_src CONFIGURE_DEPENDS test_*.cpp)
 
 add_executable(all_test main.cpp ${test_src})
 
