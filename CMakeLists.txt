@@ -7,15 +7,10 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
 ## add stdc++ compiler flag
-include(CheckCXXCompilerFlag)
-CHECK_CXX_COMPILER_FLAG("-std=c++26" COMPILER_SUPPORTS_CXX26)
-CHECK_CXX_COMPILER_FLAG("-std=c++23" COMPILER_SUPPORTS_CXX23)
-if(COMPILER_SUPPORTS_CXX26)
+if("cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
     set(STD_CPP cxx_std_26)
-elseif(COMPILER_SUPPORTS_CXX23)
-    set(STD_CPP cxx_std_23)
 else()
-    message(STATUS "The compiler ${CMAKE_CXX_COMPILER} has no C++23 support. Please use a different C++ compiler.")
+    set(STD_CPP cxx_std_23)
 endif()
 
 ## add warning
@@ -30,14 +25,6 @@ if (MSVC)
     else()
         set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /W4")
     endif()
-endif()
-
-## optimization
-if (CMAKE_COMPILER_IS_GNUCXX)
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3 -march=native")
-endif()
-if (MSVC)
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /Ox")
 endif()
 
 ## other flag
@@ -56,20 +43,14 @@ target_include_directories(glz-util
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 target_link_libraries(glz-util INTERFACE glaze::glaze)
-target_compile_features(glz-util INTERFACE ${STD_CPP})
+target_compile_features(glz-util INTERFACE cxx_std_23)
 
 set(GLZ_UTIL_INSTALL_CMAKEDIR "${CMAKE_INSTALL_LIBDIR}/cmake/glz-util")
 
 install(TARGETS glz-util EXPORT glz-utilTargets)
-install(FILES
-    "${CMAKE_CURRENT_SOURCE_DIR}/include/glz-util/args.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/include/glz-util/diff.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/include/glz-util/env.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/include/glz-util/print.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/include/glz-util/st_tree.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/include/glz-util/tsl-hat-trie.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/include/glz-util/zfp.hpp"
-    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/glz-util)
+install(DIRECTORY
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/glz-util"
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
 install(EXPORT glz-utilTargets
         FILE glz-utilTargets.cmake
