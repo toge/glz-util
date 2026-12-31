@@ -1,9 +1,11 @@
-#ifndef __GLZ_UTIL_ST_TREE_HPP__
-#define __GLZ_UTIL_ST_TREE_HPP__
+#ifndef GLZ_UTIL_ST_TREE_HPP
+#define GLZ_UTIL_ST_TREE_HPP
 
 #include <concepts>
+#include <cstddef>
 #include <memory>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "glaze/glaze.hpp"
@@ -17,27 +19,37 @@
 #include "st_tree.h"
 #endif
 
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+
+namespace glz_util {
+
 #if __has_include("st_tree.h")
 template<class Data,
          class StorageModel = st_tree::raw<>,
          class Alloc = std::allocator<Data>>
-class st_tree_wrapper : public st_tree::tree<Data, StorageModel, Alloc> {
+class st_tree_wrapper {
 public:
   using base_type = st_tree::tree<Data, StorageModel, Alloc>;
   using data_type = Data;
   using storage_model_type = StorageModel;
 
-  using base_type::base_type;
+  st_tree_wrapper() = default;
+  explicit st_tree_wrapper(base_type tree) : tree_(std::move(tree)) {}
 
   [[nodiscard]]
-  auto raw() -> base_type& { return *this; }
+  auto raw() -> base_type& { return tree_; }
 
   [[nodiscard]]
-  auto raw() const -> const base_type& { return *this; }
+  auto raw() const -> const base_type& { return tree_; }
+
+private:
+  base_type tree_{};
 };
 #endif
 
-namespace glz_util::detail {
+namespace detail {
 
 #if __has_include("st_tree.h")
 template<class StorageModel>
@@ -67,7 +79,6 @@ concept st_tree_json_wrapper =
     typename std::remove_cvref_t<T>::storage_model_type;
     { value.raw() } -> std::same_as<typename std::remove_cvref_t<T>::base_type&>;
   } &&
-  std::derived_from<std::remove_cvref_t<T>, typename std::remove_cvref_t<T>::base_type> &&
   supports_st_tree_storage_v<typename std::remove_cvref_t<T>::storage_model_type>;
 
 template<st_tree_json_wrapper Wrapper>
@@ -78,39 +89,94 @@ struct st_tree_json_traits {
   using data_type = typename wrapper_type::data_type;
   using node_json_type = st_tree_json_node<data_type>;
 
-  static auto read(wrapper_type& value, node_json_type const& data) -> void {
+  static auto read(wrapper_type& value, node_json_type&& data) -> void {
     value.raw().clear();
-    value.raw().insert(data.value);
-    append_children(value.raw().root(), data.children);
+    value.raw().emplace(std::move(data.value));
+    append_children(value.raw().root(), std::move(data.children));
   }
+
+  static constexpr std::size_t max_recursive_depth = 64;
 
   [[nodiscard]]
   static auto write(wrapper_type const& value) -> node_json_type {
-    return write_node(value.raw().root());
+    if (value.raw().depth() <= max_recursive_depth) {
+      return write_node_recursive(value.raw().root());
+    }
+    return write_node_iterative(value.raw().root());
   }
 
 private:
-  static auto append_children(node_type& parent,
-                              std::vector<node_json_type> const& children) -> void {
-    for (auto const& child : children) {
-      auto const inserted = parent.insert(child.value);
-      append_children(*inserted, child.children);
+  static auto append_children(node_type& root, std::vector<node_json_type>&& children) -> void {
+    struct frame {
+      node_type* parent;
+      std::vector<node_json_type>* children;
+      std::size_t index;
+    };
+
+    auto stack = std::vector<frame>{};
+    stack.push_back(frame{&root, &children, 0});
+    while (!stack.empty()) {
+      auto& current = stack.back();
+      if (current.index < current.children->size()) {
+        auto& child = (*current.children)[current.index++];
+        auto const inserted = current.parent->emplace_insert(std::move(child.value));
+        stack.push_back(frame{&*inserted, &child.children, 0});
+      } else {
+        stack.pop_back();
+      }
     }
   }
 
   [[nodiscard]]
-  static auto write_node(node_type const& node) -> node_json_type {
+  static auto write_node_recursive(node_type const& node) -> node_json_type {
     auto children = std::vector<node_json_type>{};
     children.reserve(node.size());
     for (auto const& child : node) {
-      children.push_back(write_node(child));
+      children.push_back(write_node_recursive(child));
     }
     return node_json_type{node.data(), std::move(children)};
+  }
+
+  [[nodiscard]]
+  static auto write_node_iterative(node_type const& root) -> node_json_type {
+    using child_iterator = decltype(std::declval<node_type const&>().begin());
+
+    struct frame {
+      child_iterator it;
+      child_iterator end;
+      node_json_type result;
+    };
+
+    auto make_frame = [](node_type const& node) {
+      auto result = node_json_type{node.data(), {}};
+      result.children.reserve(node.size());
+      return frame{node.begin(), node.end(), std::move(result)};
+    };
+
+    auto stack = std::vector<frame>{};
+    stack.push_back(make_frame(root));
+    while (true) {
+      auto& top = stack.back();
+      if (top.it != top.end) {
+        auto const& child = *top.it;
+        ++top.it;
+        stack.push_back(make_frame(child));
+      } else {
+        auto finished = std::move(top.result);
+        stack.pop_back();
+        if (stack.empty()) {
+          return finished;
+        }
+        stack.back().result.children.push_back(std::move(finished));
+      }
+    }
   }
 };
 #endif
 
-} // namespace glz_util::detail
+}  // namespace detail
+
+}  // namespace glz_util
 
 namespace glz {
 
@@ -122,7 +188,7 @@ struct meta<glz_util::detail::st_tree_json_node<Data>> {
 };
 
 template<class Data, class StorageModel, class Alloc>
-struct meta<st_tree_wrapper<Data, StorageModel, Alloc>> {
+struct meta<glz_util::st_tree_wrapper<Data, StorageModel, Alloc>> {
   static constexpr auto custom_read = true;
   static constexpr auto custom_write = true;
 };
@@ -167,7 +233,7 @@ struct from<JSON, T> {
       return;
     }
 
-    traits::read(value, data);
+    traits::read(value, std::move(data));
   }
 };
 
@@ -189,10 +255,6 @@ struct to<JSON, T> {
 };
 #endif
 
-} // namespace glz
+}  // namespace glz
 
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-
-#endif /* __GLZ_UTIL_ST_TREE_HPP__ */
+#endif /* GLZ_UTIL_ST_TREE_HPP */

@@ -31,12 +31,12 @@ TEST_CASE("glaze wrapper for tss::httrie_map") {
   REQUIRE(buffer.back() == ']');
 
   {
-    auto test = htrie_map_wrapper<char, std::string>{};
+    auto test = glz_util::htrie_map_wrapper<char, std::string>{};
     REQUIRE(test.raw().empty());
   }
 
   {
-    auto target = htrie_map_wrapper<char, std::string>{};
+    auto target = glz_util::htrie_map_wrapper<char, std::string>{};
 
     auto buffer = R"({"123":"hello","987":"world"})";
 
@@ -47,6 +47,12 @@ TEST_CASE("glaze wrapper for tss::httrie_map") {
 
     REQUIRE(target2.at("123") == "hello");
     REQUIRE(target2.at("987") == "world");
+
+    auto output = std::string{};
+    auto const write_ec = glz::write_json(target, output);
+    REQUIRE(!write_ec);
+    REQUIRE(output.find("\"123\":\"hello\"") != std::string::npos);
+    REQUIRE(output.find("\"987\":\"world\"") != std::string::npos);
   }
 #endif
 }
@@ -54,12 +60,12 @@ TEST_CASE("glaze wrapper for tss::httrie_map") {
 TEST_CASE("glaze wrapper for tsl::htrie_set") {
 #if __has_include("tsl/htrie_set.h")
   {
-    auto target = htrie_set_wrapper<char>{};
+    auto target = glz_util::htrie_set_wrapper<char>{};
     REQUIRE(target.raw().empty());
   }
 
   {
-    auto target = htrie_set_wrapper<char>{};
+    auto target = glz_util::htrie_set_wrapper<char>{};
     auto buffer = R"(["123","987"])";
 
     auto const ec = glz::read_json(target, buffer);
@@ -70,6 +76,26 @@ TEST_CASE("glaze wrapper for tsl::htrie_set") {
 
     REQUIRE(raw.count("123") == 1);
     REQUIRE(raw.count("987") == 1);
+
+    auto output = std::string{};
+    auto const write_ec = glz::write_json(target, output);
+    REQUIRE(!write_ec);
+    REQUIRE(output.find("\"123\"") != std::string::npos);
+    REQUIRE(output.find("\"987\"") != std::string::npos);
   }
+#endif
+}
+
+TEST_CASE("glaze wrapper write_json for htrie map") {
+#if __has_include("tsl/htrie_map.h")
+  auto target = glz_util::htrie_map_wrapper<char, std::string>{};
+  target.raw().insert_ks("123", 3, std::string{"hello"});
+  target.raw().insert_ks("987", 3, std::string{"world"});
+
+  auto output = std::string{};
+  auto const ec = glz::write_json(target, output);
+  REQUIRE(!ec);
+  REQUIRE(output.find("\"123\":\"hello\"") != std::string::npos);
+  REQUIRE(output.find("\"987\":\"world\"") != std::string::npos);
 #endif
 }

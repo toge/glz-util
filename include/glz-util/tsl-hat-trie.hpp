@@ -1,9 +1,11 @@
-#ifndef __GLZ_UTIL_TSL_HAT_TRIE_HPP__
-#define __GLZ_UTIL_TSL_HAT_TRIE_HPP__
+#ifndef GLZ_UTIL_TSL_HAT_TRIE_HPP
+#define GLZ_UTIL_TSL_HAT_TRIE_HPP
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "glaze/glaze.hpp"
@@ -16,30 +18,35 @@
 #include "tsl/htrie_set.h"
 #endif
 
+namespace glz_util {
+
 #if __has_include("tsl/htrie_map.h")
 template<class CharT,
          class T,
          class Hash = tsl::ah::str_hash<CharT>,
          class KeySizeT = std::uint16_t>
-class htrie_map_wrapper : public tsl::htrie_map<CharT, T, Hash, KeySizeT> {
+class htrie_map_wrapper {
 public:
   using key_type = std::basic_string_view<CharT>;
   using base_type = tsl::htrie_map<CharT, T, Hash, KeySizeT>;
 
-  using base_type::base_type;
+  htrie_map_wrapper() = default;
+  explicit htrie_map_wrapper(base_type map) : map_(std::move(map)) {}
 
   /// Glaze の range 検出および反復に使用するイテレータ（ベースクラスに委譲）
-  auto begin()       { return base_type::begin(); }
-  auto end()         { return base_type::end(); }
-  auto begin() const { return base_type::begin(); }
-  auto end()   const { return base_type::end(); }
+  auto begin()       { return map_.begin(); }
+  auto end()         { return map_.end(); }
+  auto begin() const { return map_.begin(); }
+  auto end()   const { return map_.end(); }
 
   [[nodiscard]]
-  base_type& raw() { return *this; }
+  base_type& raw() { return map_; }
   [[nodiscard]]
-  const base_type& raw() const { return *this; }
+  const base_type& raw() const { return map_; }
+
+private:
+  base_type map_{};
 };
-
 #endif
 
 #if __has_include("tsl/htrie_set.h")
@@ -47,21 +54,27 @@ public:
 template<class CharT,
          class Hash = tsl::ah::str_hash<CharT>,
          class KeySizeT = std::uint16_t>
-class htrie_set_wrapper : public tsl::htrie_set<CharT, Hash, KeySizeT> {
+class htrie_set_wrapper {
 public:
   using value_type = std::basic_string_view<CharT>;
   using key_type = value_type;
   using base_type = tsl::htrie_set<CharT, Hash, KeySizeT>;
 
-  using base_type::base_type;
+  htrie_set_wrapper() = default;
+  explicit htrie_set_wrapper(base_type set) : set_(std::move(set)) {}
 
   [[nodiscard]]
-  base_type& raw() { return *this; }
+  base_type& raw() { return set_; }
   [[nodiscard]]
-  const base_type& raw() const { return *this; }
+  const base_type& raw() const { return set_; }
+
+private:
+  base_type set_{};
 };
 
 #endif
+
+}  // namespace glz_util
 
 namespace glz {
 
@@ -69,7 +82,7 @@ namespace glz {
 
 /// htrie_map_wrapper を JSON オブジェクトとして読み書きするためのカスタムシリアライザ
 template<class CharT, class T, class Hash, class KeySizeT>
-struct meta<htrie_map_wrapper<CharT, T, Hash, KeySizeT>> {
+struct meta<glz_util::htrie_map_wrapper<CharT, T, Hash, KeySizeT>> {
   static constexpr auto custom_read  = true;
   static constexpr auto custom_write = true;
 };
@@ -79,12 +92,12 @@ struct meta<htrie_map_wrapper<CharT, T, Hash, KeySizeT>> {
  *        一旦 std::map に読み込み、各エントリをトライに挿入する。
  */
 template<class CharT, class T, class Hash, class KeySizeT>
-struct from<JSON, htrie_map_wrapper<CharT, T, Hash, KeySizeT>> {
+struct from<JSON, glz_util::htrie_map_wrapper<CharT, T, Hash, KeySizeT>> {
   template <auto Opts>
-  static auto op(htrie_map_wrapper<CharT, T, Hash, KeySizeT>& value,
-                 is_context auto&&                             ctx,
-                 auto&&                                        it,
-                 auto                                          end) -> void {
+  static auto op(glz_util::htrie_map_wrapper<CharT, T, Hash, KeySizeT>& value,
+                 is_context auto&&                                   ctx,
+                 auto&&                                              it,
+                 auto                                                end) -> void {
     auto entries = std::map<std::basic_string<CharT>, T>{};
     parse<JSON>::op<Opts>(entries, ctx, it, end);
     if (ctx.error != error_code::none) {
@@ -92,31 +105,72 @@ struct from<JSON, htrie_map_wrapper<CharT, T, Hash, KeySizeT>> {
     }
 
     value.raw().clear();
-    for (auto const& [key, val] : entries) {
-      value.raw()[std::basic_string_view<CharT>{key}] = val;
+    for (auto& [key, val] : entries) {
+      value.raw().insert_ks(key.data(), key.size(), std::move(val));
     }
   }
 };
 
 /**
  * @brief htrie_map_wrapper を JSON オブジェクトとして書き出す。
- *        一旦 std::map に変換してからシリアライズする。
+ *        中間コンテナを介さず直接シリアライズする。
  */
 template<class CharT, class T, class Hash, class KeySizeT>
-struct to<JSON, htrie_map_wrapper<CharT, T, Hash, KeySizeT>> {
+struct to<JSON, glz_util::htrie_map_wrapper<CharT, T, Hash, KeySizeT>> {
   template <auto Opts>
-  static auto op(htrie_map_wrapper<CharT, T, Hash, KeySizeT> const& value,
-                 is_context auto&&                                   ctx,
-                 auto&&                                              b,
-                 auto&                                               ix) -> void {
-    auto entries = std::map<std::basic_string<CharT>, T>{};
-
-    // tsl::htrie_map のイテレータは key_buffer()/key_size() でキーを取得する
-    for (auto iter = value.raw().begin(); iter != value.raw().end(); ++iter) {
-      entries.emplace(std::basic_string<CharT>{iter.key_buffer(), iter.key_size()}, *iter);
+  static auto op(glz_util::htrie_map_wrapper<CharT, T, Hash, KeySizeT> const& value,
+                 is_context auto&&                                           ctx,
+                 auto&&                                                      b,
+                 auto&                                                       ix) -> void {
+    if constexpr (!check_opening_handled(Opts)) {
+      dump('{', b, ix);
     }
 
-    serialize<JSON>::op<Opts>(entries, ctx, b, ix);
+    auto const& raw = value.raw();
+    if (!raw.empty()) {
+      if constexpr (!check_opening_handled(Opts) && Opts.prettify) {
+        ctx.depth += check_indentation_width(Opts);
+        if (!ensure_space(ctx, b, ix + ctx.depth + write_padding_bytes)) [[unlikely]] {
+          return;
+        }
+        dump('\n', b, ix);
+        fill_bytes(&b[ix], check_indentation_char(Opts), ctx.depth);
+        ix += ctx.depth;
+      }
+
+      auto key_buffer = std::basic_string<CharT>{};
+      bool first = true;
+      for (auto iter = raw.cbegin(); iter != raw.cend(); ++iter) {
+        if constexpr (null_t<T> && Opts.skip_null_members) {
+          if (skip_member<Opts>(*iter)) {
+            continue;
+          }
+        }
+        if (!first) {
+          write_object_entry_separator<Opts>(ctx, b, ix);
+        }
+        iter.key(key_buffer);
+        write_pair_content<Opts>(std::basic_string_view<CharT>{key_buffer}, *iter, ctx, b, ix);
+        if (bool(ctx.error)) [[unlikely]] {
+          return;
+        }
+        first = false;
+      }
+
+      if constexpr (!check_opening_handled(Opts) && Opts.prettify) {
+        ctx.depth -= check_indentation_width(Opts);
+        if (!ensure_space(ctx, b, ix + ctx.depth + write_padding_bytes)) [[unlikely]] {
+          return;
+        }
+        dump('\n', b, ix);
+        fill_bytes(&b[ix], check_indentation_char(Opts), ctx.depth);
+        ix += ctx.depth;
+      }
+    }
+
+    if constexpr (!check_closing_handled(Opts)) {
+      dump('}', b, ix);
+    }
   }
 };
 
@@ -126,7 +180,7 @@ struct to<JSON, htrie_map_wrapper<CharT, T, Hash, KeySizeT>> {
 
 /// htrie_set_wrapper を JSON 配列として読み書きするためのカスタムシリアライザ
 template<class CharT, class Hash, class KeySizeT>
-struct meta<htrie_set_wrapper<CharT, Hash, KeySizeT>> {
+struct meta<glz_util::htrie_set_wrapper<CharT, Hash, KeySizeT>> {
   static constexpr auto custom_read  = true;
   static constexpr auto custom_write = true;
 };
@@ -136,12 +190,12 @@ struct meta<htrie_set_wrapper<CharT, Hash, KeySizeT>> {
  *        各要素は文字列として解釈され、トライに挿入される。
  */
 template<class CharT, class Hash, class KeySizeT>
-struct from<JSON, htrie_set_wrapper<CharT, Hash, KeySizeT>> {
+struct from<JSON, glz_util::htrie_set_wrapper<CharT, Hash, KeySizeT>> {
   template <auto Opts>
-  static auto op(htrie_set_wrapper<CharT, Hash, KeySizeT>& value,
-                 is_context auto&&                          ctx,
-                 auto&&                                     it,
-                 auto                                       end) -> void {
+  static auto op(glz_util::htrie_set_wrapper<CharT, Hash, KeySizeT>& value,
+                 is_context auto&&                                  ctx,
+                 auto&&                                             it,
+                 auto                                               end) -> void {
     auto strs = std::vector<std::basic_string<CharT>>{};
     parse<JSON>::op<Opts>(strs, ctx, it, end);
     if (ctx.error != error_code::none) {
@@ -160,18 +214,19 @@ struct from<JSON, htrie_set_wrapper<CharT, Hash, KeySizeT>> {
  *        各キーは文字列として書き出される。
  */
 template<class CharT, class Hash, class KeySizeT>
-struct to<JSON, htrie_set_wrapper<CharT, Hash, KeySizeT>> {
+struct to<JSON, glz_util::htrie_set_wrapper<CharT, Hash, KeySizeT>> {
   template <auto Opts>
-  static auto op(htrie_set_wrapper<CharT, Hash, KeySizeT> const& value,
-                 is_context auto&&                                ctx,
-                 auto&&                                           b,
-                 auto&                                            ix) -> void {
+  static auto op(glz_util::htrie_set_wrapper<CharT, Hash, KeySizeT> const& value,
+                 is_context auto&&                                        ctx,
+                 auto&&                                                   b,
+                 auto&                                                    ix) -> void {
     auto keys = std::vector<std::basic_string<CharT>>{};
     keys.reserve(value.raw().size());
 
-    // tsl::htrie_set のイテレータは key_buffer()/key_size() でキーを取得する
-    for (auto iter = value.raw().begin(); iter != value.raw().end(); ++iter) {
-      keys.emplace_back(iter.key_buffer(), iter.key_size());
+    auto key_buffer = std::basic_string<CharT>{};
+    for (auto iter = value.raw().cbegin(); iter != value.raw().cend(); ++iter) {
+      iter.key(key_buffer);
+      keys.push_back(key_buffer);
     }
 
     serialize<JSON>::op<Opts>(keys, ctx, b, ix);
@@ -180,6 +235,6 @@ struct to<JSON, htrie_set_wrapper<CharT, Hash, KeySizeT>> {
 
 #endif
 
-} // namespace glz
+}  // namespace glz
 
-#endif /* __GLZ_UTIL_TSL_HAT_TRIE_HPP__ */
+#endif /* GLZ_UTIL_TSL_HAT_TRIE_HPP */

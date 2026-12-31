@@ -1,8 +1,9 @@
-#ifndef __GLZ_UTIL_ZFP_HPP__
-#define __GLZ_UTIL_ZFP_HPP__
+#ifndef GLZ_UTIL_ZFP_HPP
+#define GLZ_UTIL_ZFP_HPP
 
 #include <concepts>
 #include <cstddef>
+#include <utility>
 #include <vector>
 
 #include "glaze/glaze.hpp"
@@ -23,11 +24,13 @@
 #include "zfp/array4.hpp"
 #endif
 
+namespace glz_util {
+
 #if __has_include("zfp/array1.hpp") && !defined(_MSC_VER)
 template<std::floating_point Scalar,
          class Codec = zfp::codec::zfp1<Scalar>,
          class Index = zfp::index::implicit>
-class zfp_array1_wrapper : public zfp::array1<Scalar, Codec, Index> {
+class zfp_array1_wrapper {
 public:
   using base_type = zfp::array1<Scalar, Codec, Index>;
   using scalar_type = Scalar;
@@ -39,11 +42,12 @@ public:
   auto configured_rate() const -> double { return configured_rate_; }
   auto set_configured_rate(double rate) -> void { configured_rate_ = rate; }
   [[nodiscard]]
-  auto raw() -> base_type& { return *this; }
+  auto raw() -> base_type& { return array_; }
   [[nodiscard]]
-  auto raw() const -> const base_type& { return *this; }
+  auto raw() const -> const base_type& { return array_; }
 
 private:
+  base_type array_{};
   double configured_rate_{};
 };
 #endif
@@ -52,7 +56,7 @@ private:
 template<std::floating_point Scalar,
          class Codec = zfp::codec::zfp2<Scalar>,
          class Index = zfp::index::implicit>
-class zfp_array2_wrapper : public zfp::array2<Scalar, Codec, Index> {
+class zfp_array2_wrapper {
 public:
   using base_type = zfp::array2<Scalar, Codec, Index>;
   using scalar_type = Scalar;
@@ -64,11 +68,12 @@ public:
   auto configured_rate() const -> double { return configured_rate_; }
   auto set_configured_rate(double rate) -> void { configured_rate_ = rate; }
   [[nodiscard]]
-  auto raw() -> base_type& { return *this; }
+  auto raw() -> base_type& { return array_; }
   [[nodiscard]]
-  auto raw() const -> const base_type& { return *this; }
+  auto raw() const -> const base_type& { return array_; }
 
 private:
+  base_type array_{};
   double configured_rate_{};
 };
 #endif
@@ -77,7 +82,7 @@ private:
 template<std::floating_point Scalar,
          class Codec = zfp::codec::zfp3<Scalar>,
          class Index = zfp::index::implicit>
-class zfp_array3_wrapper : public zfp::array3<Scalar, Codec, Index> {
+class zfp_array3_wrapper {
 public:
   using base_type = zfp::array3<Scalar, Codec, Index>;
   using scalar_type = Scalar;
@@ -89,11 +94,12 @@ public:
   auto configured_rate() const -> double { return configured_rate_; }
   auto set_configured_rate(double rate) -> void { configured_rate_ = rate; }
   [[nodiscard]]
-  auto raw() -> base_type& { return *this; }
+  auto raw() -> base_type& { return array_; }
   [[nodiscard]]
-  auto raw() const -> const base_type& { return *this; }
+  auto raw() const -> const base_type& { return array_; }
 
 private:
+  base_type array_{};
   double configured_rate_{};
 };
 #endif
@@ -102,7 +108,7 @@ private:
 template<std::floating_point Scalar,
          class Codec = zfp::codec::zfp4<Scalar>,
          class Index = zfp::index::implicit>
-class zfp_array4_wrapper : public zfp::array4<Scalar, Codec, Index> {
+class zfp_array4_wrapper {
 public:
   using base_type = zfp::array4<Scalar, Codec, Index>;
   using scalar_type = Scalar;
@@ -114,14 +120,17 @@ public:
   auto configured_rate() const -> double { return configured_rate_; }
   auto set_configured_rate(double rate) -> void { configured_rate_ = rate; }
   [[nodiscard]]
-  auto raw() -> base_type& { return *this; }
+  auto raw() -> base_type& { return array_; }
   [[nodiscard]]
-  auto raw() const -> const base_type& { return *this; }
+  auto raw() const -> const base_type& { return array_; }
 
 private:
+  base_type array_{};
   double configured_rate_{};
 };
 #endif
+
+}  // namespace glz_util
 
 namespace glz_util::detail {
 
@@ -138,15 +147,17 @@ struct zfp_json_traits;
 
 #if __has_include("zfp/array1.hpp") && !defined(_MSC_VER)
 template<std::floating_point Scalar, class Codec, class Index>
-struct zfp_json_traits<zfp_array1_wrapper<Scalar, Codec, Index>> {
-  using wrapper_type = zfp_array1_wrapper<Scalar, Codec, Index>;
+struct zfp_json_traits<glz_util::zfp_array1_wrapper<Scalar, Codec, Index>> {
+  using wrapper_type = glz_util::zfp_array1_wrapper<Scalar, Codec, Index>;
   using scalar_type = Scalar;
   using nested_vector_type = std::vector<scalar_type>;
 
   static auto read(wrapper_type& value, nested_vector_type const& data) -> void {
-    auto next = typename wrapper_type::base_type{data.size(), value.configured_rate()};
-    next.set(data.empty() ? nullptr : data.data());
-    value.raw() = next;
+    if (value.raw().rate() != value.configured_rate()) {
+      value.raw().set_rate(value.configured_rate());
+    }
+    value.raw().resize(data.size());
+    value.raw().set(data.empty() ? nullptr : data.data());
     value.set_configured_rate(value.raw().rate());
   }
 
@@ -161,8 +172,8 @@ struct zfp_json_traits<zfp_array1_wrapper<Scalar, Codec, Index>> {
 
 #if __has_include("zfp/array2.hpp") && !defined(_MSC_VER)
 template<std::floating_point Scalar, class Codec, class Index>
-struct zfp_json_traits<zfp_array2_wrapper<Scalar, Codec, Index>> {
-  using wrapper_type = zfp_array2_wrapper<Scalar, Codec, Index>;
+struct zfp_json_traits<glz_util::zfp_array2_wrapper<Scalar, Codec, Index>> {
+  using wrapper_type = glz_util::zfp_array2_wrapper<Scalar, Codec, Index>;
   using scalar_type = Scalar;
   using nested_vector_type = std::vector<std::vector<scalar_type>>;
 
@@ -170,7 +181,10 @@ struct zfp_json_traits<zfp_array2_wrapper<Scalar, Codec, Index>> {
                    nested_vector_type const& data,
                    glz::is_context auto&& ctx) -> void {
     if (data.empty()) {
-      value.raw() = typename wrapper_type::base_type{0, 0, value.configured_rate()};
+      if (value.raw().rate() != value.configured_rate()) {
+        value.raw().set_rate(value.configured_rate());
+      }
+      value.raw().resize(0, 0);
       value.set_configured_rate(value.raw().rate());
       return;
     }
@@ -190,9 +204,11 @@ struct zfp_json_traits<zfp_array2_wrapper<Scalar, Codec, Index>> {
       flat.insert(flat.end(), row.begin(), row.end());
     }
 
-    auto next = typename wrapper_type::base_type{width, data.size(), value.configured_rate()};
-    next.set(flat.empty() ? nullptr : flat.data());
-    value.raw() = next;
+    if (value.raw().rate() != value.configured_rate()) {
+      value.raw().set_rate(value.configured_rate());
+    }
+    value.raw().resize(width, data.size());
+    value.raw().set(flat.empty() ? nullptr : flat.data());
     value.set_configured_rate(value.raw().rate());
   }
 
@@ -216,8 +232,8 @@ struct zfp_json_traits<zfp_array2_wrapper<Scalar, Codec, Index>> {
 
 #if __has_include("zfp/array3.hpp") && !defined(_MSC_VER)
 template<std::floating_point Scalar, class Codec, class Index>
-struct zfp_json_traits<zfp_array3_wrapper<Scalar, Codec, Index>> {
-  using wrapper_type = zfp_array3_wrapper<Scalar, Codec, Index>;
+struct zfp_json_traits<glz_util::zfp_array3_wrapper<Scalar, Codec, Index>> {
+  using wrapper_type = glz_util::zfp_array3_wrapper<Scalar, Codec, Index>;
   using scalar_type = Scalar;
   using nested_vector_type = std::vector<std::vector<std::vector<scalar_type>>>;
 
@@ -225,7 +241,10 @@ struct zfp_json_traits<zfp_array3_wrapper<Scalar, Codec, Index>> {
                    nested_vector_type const& data,
                    glz::is_context auto&& ctx) -> void {
     if (data.empty()) {
-      value.raw() = typename wrapper_type::base_type{0, 0, 0, value.configured_rate()};
+      if (value.raw().rate() != value.configured_rate()) {
+        value.raw().set_rate(value.configured_rate());
+      }
+      value.raw().resize(0, 0, 0);
       value.set_configured_rate(value.raw().rate());
       return;
     }
@@ -256,9 +275,11 @@ struct zfp_json_traits<zfp_array3_wrapper<Scalar, Codec, Index>> {
       }
     }
 
-    auto next = typename wrapper_type::base_type{width, height, data.size(), value.configured_rate()};
-    next.set(flat.empty() ? nullptr : flat.data());
-    value.raw() = next;
+    if (value.raw().rate() != value.configured_rate()) {
+      value.raw().set_rate(value.configured_rate());
+    }
+    value.raw().resize(width, height, data.size());
+    value.raw().set(flat.empty() ? nullptr : flat.data());
     value.set_configured_rate(value.raw().rate());
   }
 
@@ -287,8 +308,8 @@ struct zfp_json_traits<zfp_array3_wrapper<Scalar, Codec, Index>> {
 
 #if __has_include("zfp/array4.hpp") && !defined(_MSC_VER)
 template<std::floating_point Scalar, class Codec, class Index>
-struct zfp_json_traits<zfp_array4_wrapper<Scalar, Codec, Index>> {
-  using wrapper_type = zfp_array4_wrapper<Scalar, Codec, Index>;
+struct zfp_json_traits<glz_util::zfp_array4_wrapper<Scalar, Codec, Index>> {
+  using wrapper_type = glz_util::zfp_array4_wrapper<Scalar, Codec, Index>;
   using scalar_type = Scalar;
   using nested_vector_type = std::vector<std::vector<std::vector<std::vector<scalar_type>>>>;
 
@@ -296,7 +317,10 @@ struct zfp_json_traits<zfp_array4_wrapper<Scalar, Codec, Index>> {
                    nested_vector_type const& data,
                    glz::is_context auto&& ctx) -> void {
     if (data.empty()) {
-      value.raw() = typename wrapper_type::base_type{0, 0, 0, 0, value.configured_rate()};
+      if (value.raw().rate() != value.configured_rate()) {
+        value.raw().set_rate(value.configured_rate());
+      }
+      value.raw().resize(0, 0, 0, 0);
       value.set_configured_rate(value.raw().rate());
       return;
     }
@@ -338,10 +362,11 @@ struct zfp_json_traits<zfp_array4_wrapper<Scalar, Codec, Index>> {
       }
     }
 
-    auto next = typename wrapper_type::base_type{
-      width, height, depth, data.size(), value.configured_rate()};
-    next.set(flat.empty() ? nullptr : flat.data());
-    value.raw() = next;
+    if (value.raw().rate() != value.configured_rate()) {
+      value.raw().set_rate(value.configured_rate());
+    }
+    value.raw().resize(width, height, depth, data.size());
+    value.raw().set(flat.empty() ? nullptr : flat.data());
     value.set_configured_rate(value.raw().rate());
   }
 
@@ -378,7 +403,7 @@ namespace glz {
 
 #if __has_include("zfp/array1.hpp") && !defined(_MSC_VER)
 template<std::floating_point Scalar, class Codec, class Index>
-struct meta<zfp_array1_wrapper<Scalar, Codec, Index>> {
+struct meta<glz_util::zfp_array1_wrapper<Scalar, Codec, Index>> {
   static constexpr auto custom_read = true;
   static constexpr auto custom_write = true;
 };
@@ -386,7 +411,7 @@ struct meta<zfp_array1_wrapper<Scalar, Codec, Index>> {
 
 #if __has_include("zfp/array2.hpp") && !defined(_MSC_VER)
 template<std::floating_point Scalar, class Codec, class Index>
-struct meta<zfp_array2_wrapper<Scalar, Codec, Index>> {
+struct meta<glz_util::zfp_array2_wrapper<Scalar, Codec, Index>> {
   static constexpr auto custom_read = true;
   static constexpr auto custom_write = true;
 };
@@ -394,7 +419,7 @@ struct meta<zfp_array2_wrapper<Scalar, Codec, Index>> {
 
 #if __has_include("zfp/array3.hpp") && !defined(_MSC_VER)
 template<std::floating_point Scalar, class Codec, class Index>
-struct meta<zfp_array3_wrapper<Scalar, Codec, Index>> {
+struct meta<glz_util::zfp_array3_wrapper<Scalar, Codec, Index>> {
   static constexpr auto custom_read = true;
   static constexpr auto custom_write = true;
 };
@@ -402,7 +427,7 @@ struct meta<zfp_array3_wrapper<Scalar, Codec, Index>> {
 
 #if __has_include("zfp/array4.hpp") && !defined(_MSC_VER)
 template<std::floating_point Scalar, class Codec, class Index>
-struct meta<zfp_array4_wrapper<Scalar, Codec, Index>> {
+struct meta<glz_util::zfp_array4_wrapper<Scalar, Codec, Index>> {
   static constexpr auto custom_read = true;
   static constexpr auto custom_write = true;
 };
@@ -442,4 +467,4 @@ struct to<JSON, T> {
 
 } // namespace glz
 
-#endif /* __GLZ_UTIL_ZFP_HPP__ */
+#endif /* GLZ_UTIL_ZFP_HPP */
