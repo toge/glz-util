@@ -1,3 +1,5 @@
+#include <array>
+#include <map>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -158,6 +160,54 @@ TEST_CASE("glaze diff detects signed zero change inside optional") {
   auto const diffs = glz_util::diff_members(before, after);
 
   REQUIRE(diffs.size() == 1);
+}
+
+struct diff_nested_float_struct {
+  double value = 0.0;
+
+  bool operator==(diff_nested_float_struct const&) const = default;
+};
+
+struct diff_composite_float_struct {
+  std::array<double, 1>        array{};
+  std::map<std::string, double> map{};
+  diff_nested_float_struct     nested{};
+};
+
+template <>
+struct glz::meta<diff_nested_float_struct> {
+  using T = diff_nested_float_struct;
+  static constexpr auto value = glz::object("value", &T::value);
+};
+
+template <>
+struct glz::meta<diff_composite_float_struct> {
+  using T = diff_composite_float_struct;
+  static constexpr auto value = glz::object(
+    "array", &T::array,
+    "map", &T::map,
+    "nested", &T::nested
+  );
+};
+
+TEST_CASE("glaze diff detects signed zero inside compound and nested fields") {
+  auto const before = diff_composite_float_struct{
+    .array = {-0.0},
+    .map = {{"k", -0.0}},
+    .nested = {.value = -0.0},
+  };
+  auto const after = diff_composite_float_struct{
+    .array = {0.0},
+    .map = {{"k", 0.0}},
+    .nested = {.value = 0.0},
+  };
+
+  auto const diffs = glz_util::diff_members(before, after);
+
+  REQUIRE(diffs.size() == 3);
+  REQUIRE(diffs[0].key == "array");
+  REQUIRE(diffs[1].key == "map");
+  REQUIRE(diffs[2].key == "nested");
 }
 
 #endif

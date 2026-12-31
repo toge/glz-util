@@ -1,9 +1,15 @@
 #ifndef GLZ_UTIL_DIFF_HPP
 #define GLZ_UTIL_DIFF_HPP
 
+#include <array>
 #include <concepts>
 #include <cstddef>
+#include <map>
 #include <optional>
+#include <set>
+#include <tuple>
+#include <unordered_map>
+#include <unordered_set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -50,13 +56,82 @@ template <typename T, std::size_t IDX>
 using field_type_t = std::remove_cvref_t<decltype(get_field<IDX>(std::declval<T const&>()))>;
 
 template <typename T>
-inline constexpr bool contains_floating_point_v = std::is_floating_point_v<T>;
+struct contains_floating_point_impl;
 
 template <typename T>
-inline constexpr bool contains_floating_point_v<std::optional<T>> = contains_floating_point_v<T>;
+inline constexpr bool contains_floating_point_v =
+  contains_floating_point_impl<std::remove_cvref_t<T>>::value;
+
+template <typename T, std::size_t IDX = 0>
+consteval auto reflected_contains_floating_point() -> bool {
+  if constexpr (IDX < glz::reflect<T>::size) {
+    using field_type = field_type_t<T, IDX>;
+    return contains_floating_point_v<field_type> || reflected_contains_floating_point<T, IDX + 1>();
+  } else {
+    return false;
+  }
+}
+
+template <typename T>
+struct contains_floating_point_impl {
+  static constexpr bool value = [] {
+    if constexpr (std::is_floating_point_v<T>) {
+      return true;
+    } else if constexpr (glz::reflectable<T> || glz::glaze_object_t<T>) {
+      return reflected_contains_floating_point<T>();
+    } else {
+      return false;
+    }
+  }();
+};
+
+template <typename T>
+struct contains_floating_point_impl<std::optional<T>> {
+  static constexpr bool value = contains_floating_point_v<T>;
+};
 
 template <typename T, typename Alloc>
-inline constexpr bool contains_floating_point_v<std::vector<T, Alloc>> = contains_floating_point_v<T>;
+struct contains_floating_point_impl<std::vector<T, Alloc>> {
+  static constexpr bool value = contains_floating_point_v<T>;
+};
+
+template <typename T, std::size_t N>
+struct contains_floating_point_impl<std::array<T, N>> {
+  static constexpr bool value = contains_floating_point_v<T>;
+};
+
+template <typename First, typename Second>
+struct contains_floating_point_impl<std::pair<First, Second>> {
+  static constexpr bool value =
+    contains_floating_point_v<First> || contains_floating_point_v<Second>;
+};
+
+template <typename... Types>
+struct contains_floating_point_impl<std::tuple<Types...>> {
+  static constexpr bool value = (contains_floating_point_v<Types> || ...);
+};
+
+template <typename Key, typename Value, typename Compare, typename Alloc>
+struct contains_floating_point_impl<std::map<Key, Value, Compare, Alloc>> {
+  static constexpr bool value =
+    contains_floating_point_v<Key> || contains_floating_point_v<Value>;
+};
+
+template <typename Key, typename Value, typename Hash, typename Equal, typename Alloc>
+struct contains_floating_point_impl<std::unordered_map<Key, Value, Hash, Equal, Alloc>> {
+  static constexpr bool value =
+    contains_floating_point_v<Key> || contains_floating_point_v<Value>;
+};
+
+template <typename Key, typename Compare, typename Alloc>
+struct contains_floating_point_impl<std::set<Key, Compare, Alloc>> {
+  static constexpr bool value = contains_floating_point_v<Key>;
+};
+
+template <typename Key, typename Hash, typename Equal, typename Alloc>
+struct contains_floating_point_impl<std::unordered_set<Key, Hash, Equal, Alloc>> {
+  static constexpr bool value = contains_floating_point_v<Key>;
+};
 
 template <typename T, std::size_t IDX = 0>
 consteval auto all_fields_json_writable() -> bool {
