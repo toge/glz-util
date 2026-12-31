@@ -231,7 +231,7 @@ int main() {
 
 int main() {
   auto buffer = R"({"123":"hello","987":"world"})";
-  auto target = htrie_map_wrapper<char, std::string>{};
+  auto target = glz_util::htrie_map_wrapper<char, std::string>{};
 
   glz::read_json(target, buffer);
 
@@ -255,7 +255,7 @@ int main() {
 
 int main() {
   auto buffer = R"(["root",[["left",[]],["right",[["leaf",[]]]]]])";
-  auto target = st_tree_wrapper<std::string>{};
+  auto target = glz_util::st_tree_wrapper<std::string>{};
 
   if (auto ec = glz::read_json(target, buffer); ec) {
     return 1;
@@ -274,7 +274,7 @@ int main() {
 }
 ```
 
-`st_tree_wrapper<T>` は `st_tree::tree<T>` を、`st_tree_wrapper<T, st_tree::ordered<>>` は ordered child storage を Glaze と相互変換できます。
+`glz_util::st_tree_wrapper<T>` は `st_tree::tree<T>` を、`glz_util::st_tree_wrapper<T, st_tree::ordered<>>` は ordered child storage を Glaze と相互変換できます。
 Glazeとの境界では、空木は `[]`、ノードは `[value, children]` のJSON配列として表現されます。
 `st_tree.hpp` を利用する場合は、利用側で `st_tree.h` のヘッダ検索パスを設定してください。
 
@@ -289,7 +289,7 @@ Glazeとの境界では、空木は `[]`、ノードは `[value, children]` のJ
 
 int main() {
   auto buffer = R"([[1.0,2.0],[3.0,4.0]])";
-  auto target = zfp_array2_wrapper<double>{16.0};
+  auto target = glz_util::zfp_array2_wrapper<double>{16.0};
 
   if (auto ec = glz::read_json(target, buffer); ec) {
     return 1;
@@ -307,8 +307,8 @@ int main() {
 }
 ```
 
-`zfp_array1_wrapper` 〜 `zfp_array4_wrapper` は、Glaze との境界では通常のJSON配列として振る舞います。
-例えば `zfp_array3_wrapper<double>` は `[[[1.0,2.0],[3.0,4.0]]]` のようなネスト配列を読み書きできます。
+`glz_util::zfp_array1_wrapper` 〜 `glz_util::zfp_array4_wrapper` は、Glaze との境界では通常のJSON配列として振る舞います。
+例えば `glz_util::zfp_array3_wrapper<double>` は `[[[1.0,2.0],[3.0,4.0]]]` のようなネスト配列を読み書きできます。
 `zfp.hpp` を利用する場合は、利用側で `find_package(zfp CONFIG REQUIRED)` し、`zfp::zfp` をリンクしてください。
 
 ### JSON Schema から struct を生成
