@@ -137,7 +137,8 @@ TEST_CASE("json schema generator escapes property names and handles type name T"
   auto const schema = R"({
     "type": "object",
     "properties": {
-      "a\"b\\c": { "type": "string" }
+      "a\"b\\c": { "type": "string" },
+      "ctrl\u0001x": { "type": "string" }
     }
   })";
 
@@ -147,6 +148,7 @@ TEST_CASE("json schema generator escapes property names and handles type name T"
   REQUIRE(generated->find("struct T") != std::string::npos);
   REQUIRE(generated->find("using T =") == std::string::npos);
   REQUIRE(generated->find(R"("a\"b\\c", &T::a_b_c)") != std::string::npos);
+  REQUIRE(generated->find(R"("ctrl\001x", &T::ctrl_x)") != std::string::npos);
 }
 
 TEST_CASE("json schema generator infers enum type from all values") {
@@ -160,7 +162,7 @@ TEST_CASE("json schema generator infers enum type from all values") {
     })";
     auto generated = glz_util::schema_codegen::generate_structs_from_json_schema(schema, {.root_name = "EnumExample"});
     REQUIRE(generated.has_value());
-    REQUIRE(generated->find("std::string kind{};") != std::string::npos);
+    REQUIRE(generated->find("std::optional<std::string> kind{};") != std::string::npos);
   }
   {
     auto const schema = R"({

@@ -17,7 +17,6 @@
 #include <vector>
 
 #include "glaze/glaze.hpp"
-#include "glz-util/internal/json_escape.hpp"
 
 namespace glz_util::schema_codegen {
 
@@ -46,6 +45,45 @@ struct resolved_schema {
   json_value const* node = nullptr;
   std::string       path;
 };
+
+inline auto append_cpp_string_escaped(std::string& out, std::string_view input) -> void {
+  for (auto const c : input) {
+    switch (c) {
+      case '\\':
+        out.append("\\\\");
+        break;
+      case '"':
+        out.append("\\\"");
+        break;
+      case '\b':
+        out.append("\\b");
+        break;
+      case '\f':
+        out.append("\\f");
+        break;
+      case '\n':
+        out.append("\\n");
+        break;
+      case '\r':
+        out.append("\\r");
+        break;
+      case '\t':
+        out.append("\\t");
+        break;
+      default: {
+        auto const uc = static_cast<unsigned char>(c);
+        if (uc < 0x20 || uc == 0x7f) {
+          out.push_back('\\');
+          out.push_back(static_cast<char>('0' + ((uc >> 6) & 7)));
+          out.push_back(static_cast<char>('0' + ((uc >> 3) & 7)));
+          out.push_back(static_cast<char>('0' + (uc & 7)));
+        } else {
+          out.push_back(c);
+        }
+      }
+    }
+  }
+}
 
 inline auto make_error(std::string_view path, std::string_view message) -> std::string {
   std::string error;
@@ -271,7 +309,13 @@ inline auto collect_type_names(json_value const& schema, std::string_view path)
   return result;
 }
 
-inline auto infer_enum_type(json_value const& schema, std::string_view path) -> std::expected<std::string, std::string> {
+struct inferred_enum_type {
+  std::string type;
+  bool        nullable = false;
+};
+
+inline auto infer_enum_type(json_value const& schema, std::string_view path)
+  -> std::expected<inferred_enum_type, std::string> {
   auto const* enum_node = find_member(schema, "enum");
   if (enum_node == nullptr) {
     return std::unexpected(make_error(path, "schema type is missing"));
@@ -307,8 +351,10 @@ inline auto infer_enum_type(json_value const& schema, std::string_view path) -> 
     return false;
   };
 
+  bool has_null = false;
   for (auto const& value : *values) {
     if (value.template get_if<std::nullptr_t>() != nullptr) {
+      has_null = true;
       continue;
     }
     if (get_string(value) != nullptr) {
@@ -335,13 +381,13 @@ inline auto infer_enum_type(json_value const& schema, std::string_view path) -> 
 
   switch (inferred) {
     case kind::string:
-      return std::string{"string"};
+      return inferred_enum_type{"string", has_null};
     case kind::integer:
-      return std::string{"integer"};
+      return inferred_enum_type{"integer", has_null};
     case kind::number:
-      return std::string{"number"};
+      return inferred_enum_type{"number", has_null};
     case kind::boolean:
-      return std::string{"boolean"};
+      return inferred_enum_type{"boolean", has_null};
     case kind::none:
       break;
   }
@@ -394,7 +440,7 @@ class generator {
         for (std::size_t index = 0; index < definition.fields.size(); ++index) {
           auto const& field = definition.fields[index];
           auto escaped_name = std::string{};
-          glz_util::internal::append_json_escaped(escaped_name, field.json_name);
+          append_cpp_string_escaped(escaped_name, field.json_name);
           output << "    \"" << escaped_name << "\", &" << definition.type_name << "::" << field.member_name;
           if (index + 1 < definition.fields.size()) {
             output << ",";
@@ -472,7 +518,8 @@ class generator {
         if (!inferred) {
           return std::unexpected(std::move(inferred.error()));
         }
-        schema_type = std::move(*inferred);
+        schema_type = std::move(inferred->type);
+        nullable = nullable || inferred->nullable;
       }
     } else if (filtered_types.size() == 1) {
       schema_type = filtered_types.front();

@@ -26,32 +26,40 @@ auto parse_arguments(int argc, char** argv) -> std::expected<std::optional<cli_o
 
   cli_options options{};
   bool schema_was_set = false;
+  bool options_ended = false;
 
   for (int index = 1; index < argc; ++index) {
     auto const arg = std::string_view{argv[index]};
-    if (arg == "--help" || arg == "-h") {
-      print_usage(argv[0]);
-      return std::optional<cli_options>{};  // nullopt: ヘルプ表示済みのため正常終了
-    }
-
-    if (arg == "--root") {
-      if (index + 1 >= argc) {
-        return std::unexpected("`--root` requires a value");
-      }
-      options.root_name = argv[++index];
+    if (!options_ended && arg == "--") {
+      options_ended = true;
       continue;
     }
 
-    if (arg == "--output") {
-      if (index + 1 >= argc) {
-        return std::unexpected("`--output` requires a value");
+    if (!options_ended) {
+      if (arg == "--help" || arg == "-h") {
+        print_usage(argv[0]);
+        return std::optional<cli_options>{};  // nullopt: ヘルプ表示済みのため正常終了
       }
-      options.output_path = std::filesystem::path{argv[++index]};
-      continue;
-    }
 
-    if (arg.starts_with('-')) {
-      return std::unexpected("unknown option: " + std::string{arg});
+      if (arg == "--root") {
+        if (index + 1 >= argc) {
+          return std::unexpected("`--root` requires a value");
+        }
+        options.root_name = argv[++index];
+        continue;
+      }
+
+      if (arg == "--output") {
+        if (index + 1 >= argc) {
+          return std::unexpected("`--output` requires a value");
+        }
+        options.output_path = std::filesystem::path{argv[++index]};
+        continue;
+      }
+
+      if (arg.starts_with('-')) {
+        return std::unexpected("unknown option: " + std::string{arg});
+      }
     }
 
     if (schema_was_set) {
