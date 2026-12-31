@@ -43,7 +43,7 @@ target_include_directories(glz-util
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 target_link_libraries(glz-util INTERFACE glaze::glaze)
-target_compile_features(glz-util INTERFACE ${STD_CPP})
+target_compile_features(glz-util INTERFACE cxx_std_23)
 
 set(GLZ_UTIL_INSTALL_CMAKEDIR "${CMAKE_INSTALL_LIBDIR}/cmake/glz-util")
 

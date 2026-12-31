@@ -84,7 +84,9 @@ jobs:
             return env_result.has_value() && args_result.has_value() ? 0 : 1;
           }
           EOF
-          glaze_dir="$(dirname "$(find "$PWD/build/vcpkg_installed" -name glazeConfig.cmake -print -quit)")"
+          glaze_config="$(find "$PWD/build/vcpkg_installed" -name glazeConfig.cmake -print -quit)"
+          test -n "$glaze_config"
+          glaze_dir="$(dirname "$glaze_config")"
           cmake -B consumer/build -S consumer -G Ninja \
             -DCMAKE_PREFIX_PATH="$PWD/installed" \
             -Dglaze_DIR="$glaze_dir"
