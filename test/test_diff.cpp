@@ -3,7 +3,9 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <variant>
 #include <vector>
 
@@ -291,6 +293,72 @@ TEST_CASE("glaze diff supports recursive reflected structs") {
 
   REQUIRE(diffs.size() == 1);
   REQUIRE(diffs[0].key == "weight");
+}
+
+struct diff_tuple_struct {
+  std::tuple<int, double> value{};
+};
+
+template <>
+struct glz::meta<diff_tuple_struct> {
+  using T = diff_tuple_struct;
+  static constexpr auto value = glz::object("value", &T::value);
+};
+
+TEST_CASE("glaze diff detects signed zero inside tuple") {
+  auto const before = diff_tuple_struct{.value = {1, -0.0}};
+  auto const after = diff_tuple_struct{.value = {1, 0.0}};
+
+  auto const diffs = glz_util::diff_members(before, after);
+
+  REQUIRE(diffs.size() == 1);
+  REQUIRE(diffs[0].key == "value");
+}
+
+struct diff_duplicate_variant_struct {
+  std::variant<double, double> value{std::in_place_index<0>, 0.0};
+};
+
+template <>
+struct glz::meta<diff_duplicate_variant_struct> {
+  using T = diff_duplicate_variant_struct;
+  static constexpr auto value = glz::object("value", &T::value);
+};
+
+TEST_CASE("glaze diff handles variant with duplicate alternative types") {
+  auto before = diff_duplicate_variant_struct{};
+  auto after = diff_duplicate_variant_struct{};
+  before.value.emplace<0>(-0.0);
+  after.value.emplace<0>(0.0);
+
+  auto const diffs = glz_util::diff_members(before, after);
+
+  REQUIRE(diffs.size() == 1);
+  REQUIRE(diffs[0].key == "value");
+}
+
+struct diff_multimap_struct {
+  std::unordered_multimap<std::string, double> values{};
+};
+
+template <>
+struct glz::meta<diff_multimap_struct> {
+  using T = diff_multimap_struct;
+  static constexpr auto value = glz::object("values", &T::values);
+};
+
+TEST_CASE("glaze diff handles unordered multimap multiplicities") {
+  auto before = diff_multimap_struct{};
+  before.values.emplace("k", 1.0);
+  before.values.emplace("k", 2.0);
+  auto after = diff_multimap_struct{};
+  after.values.emplace("k", 1.0);
+  after.values.emplace("k", 1.0);
+
+  auto const diffs = glz_util::diff_members(before, after);
+
+  REQUIRE(diffs.size() == 1);
+  REQUIRE(diffs[0].key == "values");
 }
 
 #endif

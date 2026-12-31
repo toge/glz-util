@@ -117,6 +117,10 @@ struct contains_floating_point_impl {
       return reflected_contains_floating_point<T, 0, T, Visited...>();
     } else if constexpr (std::ranges::input_range<T> && !string_like<T>) {
       return contains_floating_point_v<std::ranges::range_value_t<T>, T, Visited...>;
+    } else if constexpr (tuple_like<T>) {
+      return []<std::size_t... IDX>(std::index_sequence<IDX...>) {
+        return (contains_floating_point_v<std::tuple_element_t<IDX, T>, T, Visited...> || ...);
+      }(std::make_index_sequence<std::tuple_size_v<T>>{});
     } else {
       return false;
     }
@@ -174,29 +178,74 @@ auto reflected_json_equal(T const& before, T const& after) -> bool {
 }
 
 template <typename T>
+concept unique_unordered_associative = unordered_associative<T> &&
+  requires(T& container, typename T::value_type const& value) {
+    { container.insert(value) } -> std::same_as<std::pair<typename T::iterator, bool>>;
+  };
+
+template <typename T>
 auto unordered_json_equal(T const& before, T const& after) -> bool {
   if (before.size() != after.size()) {
     return false;
   }
   if constexpr (requires { typename T::mapped_type; }) {
-    for (auto const& entry : before) {
-      auto const found = after.find(entry.first);
-      if (found == after.end()) {
-        return false;
+    if constexpr (unique_unordered_associative<T>) {
+      for (auto const& entry : before) {
+        auto const found = after.find(entry.first);
+        if (found == after.end()) {
+          return false;
+        }
+        if (!json_equal(entry.first, found->first) || !json_equal(entry.second, found->second)) {
+          return false;
+        }
       }
-      if (!json_equal(entry.first, found->first) || !json_equal(entry.second, found->second)) {
-        return false;
+      return true;
+    } else {
+      auto matched = std::vector<bool>(after.size(), false);
+      for (auto const& entry : before) {
+        bool found = false;
+        auto index = std::size_t{0};
+        for (auto it = after.begin(); it != after.end(); ++it, ++index) {
+          if (!matched[index] && json_equal(entry.first, it->first) &&
+              json_equal(entry.second, it->second)) {
+            matched[index] = true;
+            found = true;
+            break;
+          }
+        }
+        if (!found) {
+          return false;
+        }
       }
+      return true;
     }
-    return true;
   } else {
-    for (auto const& element : before) {
-      auto const found = after.find(element);
-      if (found == after.end() || !json_equal(element, *found)) {
-        return false;
+    if constexpr (unique_unordered_associative<T>) {
+      for (auto const& element : before) {
+        auto const found = after.find(element);
+        if (found == after.end() || !json_equal(element, *found)) {
+          return false;
+        }
       }
+      return true;
+    } else {
+      auto matched = std::vector<bool>(after.size(), false);
+      for (auto const& element : before) {
+        bool found = false;
+        auto index = std::size_t{0};
+        for (auto it = after.begin(); it != after.end(); ++it, ++index) {
+          if (!matched[index] && json_equal(element, *it)) {
+            matched[index] = true;
+            found = true;
+            break;
+          }
+        }
+        if (!found) {
+          return false;
+        }
+      }
+      return true;
     }
-    return true;
   }
 }
 
@@ -233,11 +282,17 @@ auto json_equal(T const& before, T const& after) -> bool {
     if (before.index() != after.index()) {
       return false;
     }
-    return std::visit(
-      [&](auto const& value) {
-        return json_equal(value, std::get<std::remove_cvref_t<decltype(value)>>(after));
-      },
-      before);
+    if (before.valueless_by_exception()) {
+      return true;
+    }
+    return [&]<std::size_t... IDX>(std::index_sequence<IDX...>) {
+      bool equal = false;
+      ((before.index() == IDX
+          ? (equal = json_equal(std::get<IDX>(before), std::get<IDX>(after)), true)
+          : false) ||
+       ...);
+      return equal;
+    }(std::make_index_sequence<std::variant_size_v<U>>{});
   } else if constexpr (tuple_like<U>) {
     return [&]<std::size_t... IDX>(std::index_sequence<IDX...>) {
       return (json_equal(std::get<IDX>(before), std::get<IDX>(after)) && ...);
