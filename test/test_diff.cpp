@@ -1,5 +1,6 @@
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "glaze/glaze.hpp"
@@ -115,6 +116,29 @@ TEST_CASE("glaze diff field diff list can be written as json") {
 
   REQUIRE_FALSE(ec);
   REQUIRE(output == R"([{"key":"NUMBER","before":"1","after":"2"},{"key":"MESSAGE","before":"\"old\"","after":"\"new\""}])");
+}
+
+struct diff_unordered_struct {
+  std::unordered_map<int, int> values{};
+};
+
+template <>
+struct glz::meta<diff_unordered_struct> {
+  using T = diff_unordered_struct;
+  static constexpr auto value = glz::object("values", &T::values);
+};
+
+TEST_CASE("glaze diff ignores unordered_map iteration order") {
+  auto before = diff_unordered_struct{};
+  auto after = diff_unordered_struct{};
+  for (int i = 0; i < 100; ++i) {
+    before.values.emplace(i, i * 2);
+    after.values.emplace(99 - i, (99 - i) * 2);
+  }
+
+  auto const diffs = glz_util::diff_members(before, after);
+
+  REQUIRE(diffs.empty());
 }
 
 #endif

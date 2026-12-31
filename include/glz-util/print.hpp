@@ -1,22 +1,17 @@
-#ifndef __GLZ_UTIL_PRINT__
-#define __GLZ_UTIL_PRINT__
+#ifndef GLZ_UTIL_PRINT_HPP
+#define GLZ_UTIL_PRINT_HPP
 
-#include <iostream>
+#include <cstddef>
 #include <ostream>
 
 #include "glaze/glaze.hpp"
 
 namespace glz_util {
 
-/**
- * @brief 構造体の全フィールドを "インデックス キー名 値" の形式でストリームに出力する。
- * @tparam T Glaze で反射可能な型。
- * @tparam IDX 再帰用インデックス（通常は指定不要）。
- * @param value 出力対象のオブジェクト。
- * @param os 出力先ストリーム（デフォルトは std::cout）。
- */
-template <typename T, std::size_t IDX = 0>
-auto print_members(T const& value, std::ostream& os = std::cout) {
+namespace print_internal {
+
+template <typename T, std::size_t IDX>
+auto print_members_impl(T const& value, std::ostream& os) -> void {
   if constexpr (IDX < glz::reflect<T>::size) {
     auto const  field_name  = glz::reflect<T>::keys[IDX];
     auto const& field_value = [&]() -> decltype(auto) {
@@ -31,10 +26,23 @@ auto print_members(T const& value, std::ostream& os = std::cout) {
     }();
     os << IDX << " " << field_name << " " << field_value << '\n';
 
-    print_members<T, IDX + 1>(value, os);
+    print_members_impl<T, IDX + 1>(value, os);
   }
+}
+
+}
+
+/**
+ * @brief 構造体の全フィールドを "インデックス キー名 値" の形式でストリームに出力する。
+ * @tparam T Glaze で反射可能な型。
+ * @param value 出力対象のオブジェクト。
+ * @param os 出力先ストリーム。
+ */
+template <typename T>
+auto print_members(T const& value, std::ostream& os) -> void {
+  print_internal::print_members_impl<T, 0>(value, os);
 }
 
 }  // namespace glz_util
 
-#endif /* __GLZ_UTIL_PRINT__ */
+#endif /* GLZ_UTIL_PRINT_HPP */
