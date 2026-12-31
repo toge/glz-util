@@ -1,20 +1,19 @@
 #ifndef GLZ_UTIL_DIFF_HPP
 #define GLZ_UTIL_DIFF_HPP
 
-#include <array>
+#include <algorithm>
+#include <cmath>
 #include <concepts>
 #include <cstddef>
-#include <map>
 #include <optional>
-#include <set>
-#include <tuple>
-#include <unordered_map>
-#include <unordered_set>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "glaze/glaze.hpp"
@@ -56,81 +55,88 @@ template <typename T, std::size_t IDX>
 using field_type_t = std::remove_cvref_t<decltype(get_field<IDX>(std::declval<T const&>()))>;
 
 template <typename T>
-struct contains_floating_point_impl;
+struct is_optional : std::false_type {};
 
 template <typename T>
-inline constexpr bool contains_floating_point_v =
-  contains_floating_point_impl<std::remove_cvref_t<T>>::value;
+struct is_optional<std::optional<T>> : std::true_type {};
 
-template <typename T, std::size_t IDX = 0>
+template <typename T>
+inline constexpr bool is_optional_v = is_optional<std::remove_cvref_t<T>>::value;
+
+template <typename T>
+struct is_variant : std::false_type {};
+
+template <typename... Types>
+struct is_variant<std::variant<Types...>> : std::true_type {};
+
+template <typename T>
+inline constexpr bool is_variant_v = is_variant<std::remove_cvref_t<T>>::value;
+
+template <typename T>
+concept tuple_like = requires { std::tuple_size<T>::value; };
+
+template <typename T>
+concept string_like = std::same_as<T, std::string> || std::same_as<T, std::string_view>;
+
+template <typename T>
+concept unordered_associative = requires(T const& container) {
+  typename T::key_type;
+  typename T::hasher;
+  typename T::key_equal;
+  { container.hash_function() };
+  { container.key_eq() };
+  { container.bucket_count() } -> std::convertible_to<std::size_t>;
+};
+
+template <typename T, typename... Visited>
+struct contains_floating_point_impl;
+
+template <typename T, typename... Visited>
+inline constexpr bool contains_floating_point_v =
+  contains_floating_point_impl<std::remove_cvref_t<T>, Visited...>::value;
+
+template <typename T, std::size_t IDX = 0, typename... Visited>
 consteval auto reflected_contains_floating_point() -> bool {
   if constexpr (IDX < glz::reflect<T>::size) {
     using field_type = field_type_t<T, IDX>;
-    return contains_floating_point_v<field_type> || reflected_contains_floating_point<T, IDX + 1>();
+    return contains_floating_point_v<field_type, Visited...> ||
+           reflected_contains_floating_point<T, IDX + 1, Visited...>();
   } else {
     return false;
   }
 }
 
-template <typename T>
+template <typename T, typename... Visited>
 struct contains_floating_point_impl {
   static constexpr bool value = [] {
     if constexpr (std::is_floating_point_v<T>) {
       return true;
+    } else if constexpr ((std::same_as<T, Visited> || ...)) {
+      return false;
     } else if constexpr (glz::reflectable<T> || glz::glaze_object_t<T>) {
-      return reflected_contains_floating_point<T>();
+      return reflected_contains_floating_point<T, 0, T, Visited...>();
+    } else if constexpr (std::ranges::input_range<T> && !string_like<T>) {
+      return contains_floating_point_v<std::ranges::range_value_t<T>, T, Visited...>;
     } else {
       return false;
     }
   }();
 };
 
-template <typename T>
-struct contains_floating_point_impl<std::optional<T>> {
-  static constexpr bool value = contains_floating_point_v<T>;
+template <typename T, typename... Visited>
+struct contains_floating_point_impl<std::optional<T>, Visited...> {
+  static constexpr bool value = contains_floating_point_v<T, Visited...>;
 };
 
-template <typename T, typename Alloc>
-struct contains_floating_point_impl<std::vector<T, Alloc>> {
-  static constexpr bool value = contains_floating_point_v<T>;
-};
-
-template <typename T, std::size_t N>
-struct contains_floating_point_impl<std::array<T, N>> {
-  static constexpr bool value = contains_floating_point_v<T>;
-};
-
-template <typename First, typename Second>
-struct contains_floating_point_impl<std::pair<First, Second>> {
+template <typename First, typename Second, typename... Visited>
+struct contains_floating_point_impl<std::pair<First, Second>, Visited...> {
   static constexpr bool value =
-    contains_floating_point_v<First> || contains_floating_point_v<Second>;
+    contains_floating_point_v<First, Visited...> || contains_floating_point_v<Second, Visited...>;
 };
 
-template <typename... Types>
-struct contains_floating_point_impl<std::tuple<Types...>> {
-  static constexpr bool value = (contains_floating_point_v<Types> || ...);
-};
-
-template <typename Key, typename Value, typename Compare, typename Alloc>
-struct contains_floating_point_impl<std::map<Key, Value, Compare, Alloc>> {
-  static constexpr bool value =
-    contains_floating_point_v<Key> || contains_floating_point_v<Value>;
-};
-
-template <typename Key, typename Value, typename Hash, typename Equal, typename Alloc>
-struct contains_floating_point_impl<std::unordered_map<Key, Value, Hash, Equal, Alloc>> {
-  static constexpr bool value =
-    contains_floating_point_v<Key> || contains_floating_point_v<Value>;
-};
-
-template <typename Key, typename Compare, typename Alloc>
-struct contains_floating_point_impl<std::set<Key, Compare, Alloc>> {
-  static constexpr bool value = contains_floating_point_v<Key>;
-};
-
-template <typename Key, typename Hash, typename Equal, typename Alloc>
-struct contains_floating_point_impl<std::unordered_set<Key, Hash, Equal, Alloc>> {
-  static constexpr bool value = contains_floating_point_v<Key>;
+template <typename... Types, typename... Visited>
+struct contains_floating_point_impl<std::variant<Types...>, Visited...> {
+  static constexpr bool value = (contains_floating_point_v<Types, Visited...> || ...);
 };
 
 template <typename T, std::size_t IDX = 0>
@@ -153,6 +159,98 @@ auto write_field_json(std::string_view key, Field const& field) -> std::string {
   return std::move(*json);
 }
 
+template <typename T>
+auto json_equal(T const& before, T const& after) -> bool;
+
+template <typename T, std::size_t IDX = 0>
+auto reflected_json_equal(T const& before, T const& after) -> bool {
+  if constexpr (IDX < glz::reflect<T>::size) {
+    auto const& before_field = get_field<IDX>(before);
+    auto const& after_field = get_field<IDX>(after);
+    return json_equal(before_field, after_field) && reflected_json_equal<T, IDX + 1>(before, after);
+  } else {
+    return true;
+  }
+}
+
+template <typename T>
+auto unordered_json_equal(T const& before, T const& after) -> bool {
+  if (before.size() != after.size()) {
+    return false;
+  }
+  if constexpr (requires { typename T::mapped_type; }) {
+    for (auto const& entry : before) {
+      auto const found = after.find(entry.first);
+      if (found == after.end()) {
+        return false;
+      }
+      if (!json_equal(entry.first, found->first) || !json_equal(entry.second, found->second)) {
+        return false;
+      }
+    }
+    return true;
+  } else {
+    for (auto const& element : before) {
+      auto const found = after.find(element);
+      if (found == after.end() || !json_equal(element, *found)) {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
+template <typename T>
+auto json_equal(T const& before, T const& after) -> bool {
+  using U = std::remove_cvref_t<T>;
+
+  if constexpr (std::is_floating_point_v<U>) {
+    if (std::isnan(before) && std::isnan(after)) {
+      return true;
+    }
+    if (std::isnan(before) || std::isnan(after)) {
+      return false;
+    }
+    if (before == after) {
+      if (before == U{0} && after == U{0}) {
+        return std::signbit(before) == std::signbit(after);
+      }
+      return true;
+    }
+    return false;
+  } else if constexpr (unordered_associative<U>) {
+    return unordered_json_equal(before, after);
+  } else if constexpr (std::ranges::input_range<U> && !string_like<U>) {
+    return std::ranges::equal(before, after, [](auto const& lhs, auto const& rhs) {
+      return json_equal(lhs, rhs);
+    });
+  } else if constexpr (is_optional_v<U>) {
+    if (before.has_value() != after.has_value()) {
+      return false;
+    }
+    return !before.has_value() || json_equal(*before, *after);
+  } else if constexpr (is_variant_v<U>) {
+    if (before.index() != after.index()) {
+      return false;
+    }
+    return std::visit(
+      [&](auto const& value) {
+        return json_equal(value, std::get<std::remove_cvref_t<decltype(value)>>(after));
+      },
+      before);
+  } else if constexpr (tuple_like<U>) {
+    return [&]<std::size_t... IDX>(std::index_sequence<IDX...>) {
+      return (json_equal(std::get<IDX>(before), std::get<IDX>(after)) && ...);
+    }(std::make_index_sequence<std::tuple_size_v<U>>{});
+  } else if constexpr (glz::reflectable<U> || glz::glaze_object_t<U>) {
+    return reflected_json_equal<U, 0>(before, after);
+  } else if constexpr (std::equality_comparable<U>) {
+    return before == after;
+  } else {
+    return write_field_json("", before) == write_field_json("", after);
+  }
+}
+
 template <typename T, std::size_t IDX>
 auto collect_diffs(T const& before, T const& after, std::vector<FieldDiff>& diffs) -> void {
   if constexpr (IDX < glz::reflect<T>::size) {
@@ -163,6 +261,8 @@ auto collect_diffs(T const& before, T const& after, std::vector<FieldDiff>& diff
     using field_type = field_type_t<T, IDX>;
     if constexpr (!contains_floating_point_v<field_type> && std::equality_comparable<field_type>) {
       changed = !(before_field == after_field);
+    } else if constexpr (contains_floating_point_v<field_type>) {
+      changed = !json_equal(before_field, after_field);
     }
 
     if (changed) {

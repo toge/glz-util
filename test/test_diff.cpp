@@ -1,8 +1,10 @@
 #include <array>
+#include <deque>
 #include <map>
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <variant>
 #include <vector>
 
 #include "glaze/glaze.hpp"
@@ -208,6 +210,87 @@ TEST_CASE("glaze diff detects signed zero inside compound and nested fields") {
   REQUIRE(diffs[0].key == "array");
   REQUIRE(diffs[1].key == "map");
   REQUIRE(diffs[2].key == "nested");
+}
+
+struct diff_unordered_float_struct {
+  std::unordered_map<std::string, double> values{};
+};
+
+template <>
+struct glz::meta<diff_unordered_float_struct> {
+  using T = diff_unordered_float_struct;
+  static constexpr auto value = glz::object("values", &T::values);
+};
+
+TEST_CASE("glaze diff keeps unordered float maps order-insensitive") {
+  auto before = diff_unordered_float_struct{};
+  auto after = diff_unordered_float_struct{};
+  for (int i = 0; i < 50; ++i) {
+    before.values.emplace("k" + std::to_string(i), i * 0.5);
+    after.values.emplace("k" + std::to_string(49 - i), (49 - i) * 0.5);
+  }
+
+  auto const equal_diffs = glz_util::diff_members(before, after);
+  REQUIRE(equal_diffs.empty());
+
+  before.values["k0"] = -0.0;
+  after.values["k0"] = 0.0;
+  auto const zero_diffs = glz_util::diff_members(before, after);
+  REQUIRE(zero_diffs.size() == 1);
+  REQUIRE(zero_diffs[0].key == "values");
+}
+
+struct diff_variant_deque_struct {
+  std::variant<int, double> variant{};
+  std::deque<double>        deque{};
+};
+
+template <>
+struct glz::meta<diff_variant_deque_struct> {
+  using T = diff_variant_deque_struct;
+  static constexpr auto value = glz::object(
+    "variant", &T::variant,
+    "deque", &T::deque
+  );
+};
+
+TEST_CASE("glaze diff detects signed zero in variant and deque") {
+  auto const before = diff_variant_deque_struct{.variant = -0.0, .deque = {-0.0}};
+  auto const after = diff_variant_deque_struct{.variant = 0.0, .deque = {0.0}};
+
+  auto const diffs = glz_util::diff_members(before, after);
+
+  REQUIRE(diffs.size() == 2);
+  REQUIRE(diffs[0].key == "variant");
+  REQUIRE(diffs[1].key == "deque");
+}
+
+struct diff_recursive_struct {
+  int                              id = 0;
+  double                           weight = 0.0;
+  std::vector<diff_recursive_struct> children{};
+
+  bool operator==(diff_recursive_struct const&) const = default;
+};
+
+template <>
+struct glz::meta<diff_recursive_struct> {
+  using T = diff_recursive_struct;
+  static constexpr auto value = glz::object(
+    "id", &T::id,
+    "weight", &T::weight,
+    "children", &T::children
+  );
+};
+
+TEST_CASE("glaze diff supports recursive reflected structs") {
+  auto const before = diff_recursive_struct{.id = 1, .weight = -0.0, .children = {{.id = 2, .weight = 1.0}}};
+  auto const after = diff_recursive_struct{.id = 1, .weight = 0.0, .children = {{.id = 2, .weight = 1.0}}};
+
+  auto const diffs = glz_util::diff_members(before, after);
+
+  REQUIRE(diffs.size() == 1);
+  REQUIRE(diffs[0].key == "weight");
 }
 
 #endif
