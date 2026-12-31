@@ -1,4 +1,6 @@
+#include <optional>
 #include <string>
+#include <vector>
 
 #include "glz-util/env.hpp"
 
@@ -8,6 +10,9 @@
 #include <cstdlib>
 inline int setenv(const char* name, const char* value, int) {
   return _putenv_s(name, value);
+}
+inline void unsetenv(const char* name) {
+  _putenv_s(name, "");
 }
 #endif
 
@@ -149,4 +154,46 @@ TEST_CASE("glaze env error payload can be parsed as json") {
   REQUIRE(payload.env == "NUMBER_1");
   REQUIRE(payload.value == "abc");
   REQUIRE_FALSE(payload.detail.empty());
+}
+
+struct env_rich_struct {
+  bool               enabled = false;
+  std::optional<int> retry{};
+  std::vector<int>   values{};
+};
+
+TEST_CASE("glaze env parses bool optional and vector") {
+  setenv("enabled", "true", 1);
+  setenv("retry", "3", 1);
+  setenv("values", "[1,2,3]", 1);
+
+  auto const result = glz_util::from_env<env_rich_struct>();
+
+  REQUIRE(result.has_value());
+  REQUIRE(result->enabled);
+  REQUIRE(result->retry == 3);
+  REQUIRE(result->values == std::vector<int>{1, 2, 3});
+
+  unsetenv("enabled");
+  unsetenv("retry");
+  unsetenv("values");
+}
+
+struct env_reflectable_struct {
+  int         number  = 0;
+  std::string message = "";
+};
+
+TEST_CASE("glaze env supports reflectable struct without meta") {
+  setenv("number", "42", 1);
+  setenv("message", "hello", 1);
+
+  auto const result = glz_util::from_env<env_reflectable_struct>();
+
+  REQUIRE(result.has_value());
+  REQUIRE(result->number == 42);
+  REQUIRE(result->message == "hello");
+
+  unsetenv("number");
+  unsetenv("message");
 }

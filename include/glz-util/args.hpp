@@ -1,8 +1,9 @@
-#ifndef __GLZ_UTIL_ARGS__
-#define __GLZ_UTIL_ARGS__
+#ifndef GLZ_UTIL_ARGS_HPP
+#define GLZ_UTIL_ARGS_HPP
 
 #include <array>
 #include <charconv>
+#include <concepts>
 #include <expected>
 #include <optional>
 #include <ranges>
@@ -83,25 +84,6 @@ inline auto make_help_requested_error() -> ArgsError {
   };
 }
 
-inline auto has_help_flag(int argc, char const* const* argv) -> bool {
-  if (argc <= 1 || argv == nullptr) {
-    return false;
-  }
-
-  for (auto i = 1; i < argc; ++i) {
-    if (argv[i] == nullptr) {
-      continue;
-    }
-
-    auto const current = std::string_view{argv[i]};
-    if (current == "--help" || current == "-h") {
-      return true;
-    }
-  }
-
-  return false;
-}
-
 inline auto ascii_lower(char c) -> char {
   if (c >= 'A' && c <= 'Z') {
     return static_cast<char>(c - 'A' + 'a');
@@ -145,6 +127,16 @@ inline auto parse_option(std::string_view arg)
   return std::pair{option, std::optional<std::string_view>{}};
 }
 
+template <typename T, std::size_t IDX>
+auto get_field(T& result) -> decltype(auto) {
+  if constexpr (glz::reflectable<T>) {
+    return glz::get<IDX>(glz::to_tie(result));
+  } else {
+    auto& member = glz::get<IDX>(glz::reflect<T>::values);
+    return glz::get_member(result, member);
+  }
+}
+
 template <typename T, std::size_t IDX = 0>
 auto find_field_index(std::string_view key) -> std::optional<std::size_t> {
   if constexpr (IDX < glz::reflect<T>::size) {
@@ -160,6 +152,28 @@ auto find_field_index(std::string_view key) -> std::optional<std::size_t> {
 }
 
 template <typename T>
+auto field_key(std::size_t index) -> std::string_view {
+  if (index < glz::reflect<T>::size) {
+    auto const field_name = glz::reflect<T>::keys[index];
+    return std::string_view{field_name.data(), field_name.size()};
+  }
+  return {};
+}
+
+template <typename T, std::size_t IDX = 0>
+auto is_bool_field(std::size_t index) -> bool {
+  if constexpr (IDX < glz::reflect<T>::size) {
+    if (index == IDX) {
+      using field_type = std::remove_cvref_t<decltype(get_field<T, IDX>(std::declval<T&>()))>;
+      return std::same_as<field_type, bool>;
+    }
+    return is_bool_field<T, IDX + 1>(index);
+  }
+
+  return false;
+}
+
+template <typename T>
 auto is_known_option(std::string_view arg) -> bool {
   if (auto const option = parse_option(arg)) {
     return find_field_index<T>(option->first).has_value();
@@ -169,12 +183,18 @@ auto is_known_option(std::string_view arg) -> bool {
 }
 
 template <typename T>
-auto collect_values(int argc, char const* const* argv)
-  -> std::array<std::optional<std::string_view>, glz::reflect<T>::size> {
-  auto values = std::array<std::optional<std::string_view>, glz::reflect<T>::size>{};
+struct collect_result {
+  std::array<std::optional<std::string_view>, glz::reflect<T>::size> values{};
+  std::optional<ArgsError>                                            error{};
+  bool                                                                help_requested = false;
+};
+
+template <typename T>
+auto collect_values(int argc, char const* const* argv) -> collect_result<T> {
+  auto result = collect_result<T>{};
 
   if (argc <= 1 || argv == nullptr) {
-    return values;
+    return result;
   }
 
   for (auto i = 1; i < argc; ++i) {
@@ -183,6 +203,15 @@ auto collect_values(int argc, char const* const* argv)
     }
 
     auto const current = std::string_view{argv[i]};
+    if (current == "--") {
+      break;
+    }
+
+    if (current == "--help" || current == "-h") {
+      result.help_requested = true;
+      return result;
+    }
+
     auto const option = parse_option(current);
     if (!option) {
       continue;
@@ -194,36 +223,49 @@ auto collect_values(int argc, char const* const* argv)
     }
 
     if (option->second) {
-      values[*field_index] = *option->second;
+      result.values[*field_index] = *option->second;
+      continue;
+    }
+
+    if (is_bool_field<T>(*field_index)) {
+      if (i + 1 < argc && argv[i + 1] != nullptr) {
+        auto const next = std::string_view{argv[i + 1]};
+        if (equals_case_insensitive(next, "true")) {
+          result.values[*field_index] = "true";
+          ++i;
+          continue;
+        }
+        if (equals_case_insensitive(next, "false")) {
+          result.values[*field_index] = "false";
+          ++i;
+          continue;
+        }
+      }
+      result.values[*field_index] = "true";
       continue;
     }
 
     if (i + 1 >= argc || argv[i + 1] == nullptr) {
+      if (!result.error) {
+        result.error = make_parse_error(field_key<T>(*field_index), "", "missing value");
+      }
       continue;
     }
 
     auto const next = std::string_view{argv[i + 1]};
-    // next が既知のオプション名と一致する場合、その値として消費しない。
-    // 例: --message ratio で ratio がフィールド名の場合、--message の値は未設定のままスキップされる。
-    if (is_known_option<T>(next)) {
+    // next が既知のオプション名と一致する場合、その値として消費せず値欠落をエラーにする。
+    if (next == "--" || is_known_option<T>(next)) {
+      if (!result.error) {
+        result.error = make_parse_error(field_key<T>(*field_index), "", "missing value");
+      }
       continue;
     }
 
-    values[*field_index] = next;
+    result.values[*field_index] = next;
     ++i;
   }
 
-  return values;
-}
-
-template <typename T, std::size_t IDX>
-auto get_field(T& result) -> decltype(auto) {
-  if constexpr (glz::reflectable<T>) {
-    return glz::get<IDX>(glz::to_tie(result));
-  } else {
-    auto& member = glz::get<IDX>(glz::reflect<T>::values);
-    return glz::get_member(result, member);
-  }
+  return result;
 }
 
 template <typename T>
@@ -234,7 +276,7 @@ concept from_chars_readable = requires(char const* first, char const* last, T& v
 template <typename Value>
 auto parse_plain_value(std::string_view field_name, std::string_view raw, Value& value)
   -> std::expected<void, ArgsError> {
-  if constexpr (std::is_convertible_v<decltype(value), std::string>) {
+  if constexpr (std::same_as<std::remove_cvref_t<decltype(value)>, std::string>) {
     value = raw;
     return {};
   } else if constexpr (from_chars_readable<std::remove_cvref_t<Value>>) {
@@ -259,7 +301,7 @@ auto parse_plain_value(std::string_view field_name, std::string_view raw, Value&
 template <glz::opts Opts, typename Value>
 auto parse_opts_value(std::string_view field_name, std::string_view raw, Value& value)
   -> std::expected<void, ArgsError> {
-  if constexpr (std::is_convertible_v<decltype(value), std::string>) {
+  if constexpr (std::same_as<std::remove_cvref_t<decltype(value)>, std::string>) {
     if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') {
       if (auto const ec = glz::read<Opts>(value, raw); ec) {
         return std::unexpected(make_parse_error(field_name, raw, glz::format_error(ec, raw)));
@@ -324,13 +366,16 @@ auto apply_values(T& result, std::array<std::optional<std::string_view>, glz::re
  */
 template <typename T>
 auto from_args(int argc, char const* const* argv) -> std::expected<T, ArgsError> {
-  if (args_internal::has_help_flag(argc, argv)) {
+  auto collected = args_internal::collect_values<T>(argc, argv);
+  if (collected.help_requested) {
     return std::unexpected(args_internal::make_help_requested_error());
+  }
+  if (collected.error) {
+    return std::unexpected(std::move(*collected.error));
   }
 
   auto result = T{};
-  auto const values = args_internal::collect_values<T>(argc, argv);
-  if (auto status = args_internal::apply_values<T, 0>(result, values); !status) {
+  if (auto status = args_internal::apply_values<T, 0>(result, collected.values); !status) {
     return std::unexpected(std::move(status.error()));
   }
   return result;
@@ -344,13 +389,16 @@ auto from_args(int argc, char const* const* argv) -> std::expected<T, ArgsError>
  */
 template <glz::opts Opts, typename T>
 auto from_args(int argc, char const* const* argv) -> std::expected<T, ArgsError> {
-  if (args_internal::has_help_flag(argc, argv)) {
+  auto collected = args_internal::collect_values<T>(argc, argv);
+  if (collected.help_requested) {
     return std::unexpected(args_internal::make_help_requested_error());
+  }
+  if (collected.error) {
+    return std::unexpected(std::move(*collected.error));
   }
 
   auto result = T{};
-  auto const values = args_internal::collect_values<T>(argc, argv);
-  if (auto status = args_internal::apply_values<Opts, T, 0>(result, values); !status) {
+  if (auto status = args_internal::apply_values<Opts, T, 0>(result, collected.values); !status) {
     return std::unexpected(std::move(status.error()));
   }
   return result;
@@ -358,4 +406,4 @@ auto from_args(int argc, char const* const* argv) -> std::expected<T, ArgsError>
 
 }
 
-#endif /* __GLZ_UTIL_ARGS__ */
+#endif /* GLZ_UTIL_ARGS_HPP */
