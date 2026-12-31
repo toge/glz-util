@@ -139,37 +139,20 @@ private:
 
   [[nodiscard]]
   static auto write_node_iterative(node_type const& root) -> node_json_type {
-    using child_iterator = decltype(std::declval<node_type const&>().begin());
-
-    struct frame {
-      child_iterator it;
-      child_iterator end;
-      node_json_type result;
-    };
-
-    auto make_frame = [](node_type const& node) {
+    auto completed = std::vector<node_json_type>{};
+    for (auto it = root.df_post_begin(); it != root.df_post_end(); ++it) {
+      auto const& node = *it;
       auto result = node_json_type{node.data(), {}};
       result.children.reserve(node.size());
-      return frame{node.begin(), node.end(), std::move(result)};
-    };
 
-    auto stack = std::vector<frame>{};
-    stack.push_back(make_frame(root));
-    while (true) {
-      auto& top = stack.back();
-      if (top.it != top.end) {
-        auto const& child = *top.it;
-        ++top.it;
-        stack.push_back(make_frame(child));
-      } else {
-        auto finished = std::move(top.result);
-        stack.pop_back();
-        if (stack.empty()) {
-          return finished;
-        }
-        stack.back().result.children.push_back(std::move(finished));
+      auto const first = completed.end() - static_cast<std::ptrdiff_t>(node.size());
+      for (auto child = first; child != completed.end(); ++child) {
+        result.children.push_back(std::move(*child));
       }
+      completed.erase(first, completed.end());
+      completed.push_back(std::move(result));
     }
+    return std::move(completed.back());
   }
 };
 #endif

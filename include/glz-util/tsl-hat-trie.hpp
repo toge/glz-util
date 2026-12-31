@@ -123,42 +123,68 @@ struct to<JSON, glz_util::htrie_map_wrapper<CharT, T, Hash, KeySizeT>> {
                  auto&&                                                      b,
                  auto&                                                       ix) -> void {
     if constexpr (!check_opening_handled(Opts)) {
+      if (!ensure_space(ctx, b, ix + write_padding_bytes)) [[unlikely]] {
+        return;
+      }
       dump('{', b, ix);
     }
 
     auto const& raw = value.raw();
-    if (!raw.empty()) {
-      if constexpr (!check_opening_handled(Opts) && Opts.prettify) {
-        ctx.depth += check_indentation_width(Opts);
-        if (!ensure_space(ctx, b, ix + ctx.depth + write_padding_bytes)) [[unlikely]] {
-          return;
-        }
-        dump('\n', b, ix);
-        fill_bytes(&b[ix], check_indentation_char(Opts), ctx.depth);
-        ix += ctx.depth;
-      }
+    auto key_buffer = std::basic_string<CharT>{};
+    bool first = true;
+    bool indented = false;
 
-      auto key_buffer = std::basic_string<CharT>{};
-      bool first = true;
+    auto restore_indent = [&] {
+      if constexpr (!check_opening_handled(Opts) && Opts.prettify) {
+        if (indented) {
+          ctx.depth -= check_indentation_width(Opts);
+          indented = false;
+        }
+      }
+    };
+
+    if (!raw.empty()) {
       for (auto iter = raw.cbegin(); iter != raw.cend(); ++iter) {
         if constexpr (null_t<T> && Opts.skip_null_members) {
           if (skip_member<Opts>(*iter)) {
             continue;
           }
         }
-        if (!first) {
+
+        if (first) {
+          if constexpr (!check_opening_handled(Opts) && Opts.prettify) {
+            ctx.depth += check_indentation_width(Opts);
+            indented = true;
+            if (!ensure_space(ctx, b, ix + ctx.depth + write_padding_bytes)) [[unlikely]] {
+              restore_indent();
+              return;
+            }
+            dump('\n', b, ix);
+            fill_bytes(&b[ix], check_indentation_char(Opts), ctx.depth);
+            ix += ctx.depth;
+          }
+        } else {
           write_object_entry_separator<Opts>(ctx, b, ix);
+          if (bool(ctx.error)) [[unlikely]] {
+            restore_indent();
+            return;
+          }
         }
+
         iter.key(key_buffer);
         write_pair_content<Opts>(std::basic_string_view<CharT>{key_buffer}, *iter, ctx, b, ix);
         if (bool(ctx.error)) [[unlikely]] {
+          restore_indent();
           return;
         }
         first = false;
       }
+    }
 
+    if (!first) {
       if constexpr (!check_opening_handled(Opts) && Opts.prettify) {
         ctx.depth -= check_indentation_width(Opts);
+        indented = false;
         if (!ensure_space(ctx, b, ix + ctx.depth + write_padding_bytes)) [[unlikely]] {
           return;
         }
@@ -166,9 +192,14 @@ struct to<JSON, glz_util::htrie_map_wrapper<CharT, T, Hash, KeySizeT>> {
         fill_bytes(&b[ix], check_indentation_char(Opts), ctx.depth);
         ix += ctx.depth;
       }
+    } else {
+      restore_indent();
     }
 
     if constexpr (!check_closing_handled(Opts)) {
+      if (!ensure_space(ctx, b, ix + write_padding_bytes)) [[unlikely]] {
+        return;
+      }
       dump('}', b, ix);
     }
   }
@@ -223,10 +254,8 @@ struct to<JSON, glz_util::htrie_set_wrapper<CharT, Hash, KeySizeT>> {
     auto keys = std::vector<std::basic_string<CharT>>{};
     keys.reserve(value.raw().size());
 
-    auto key_buffer = std::basic_string<CharT>{};
     for (auto iter = value.raw().cbegin(); iter != value.raw().cend(); ++iter) {
-      iter.key(key_buffer);
-      keys.push_back(key_buffer);
+      keys.emplace_back(iter.key());
     }
 
     serialize<JSON>::op<Opts>(keys, ctx, b, ix);

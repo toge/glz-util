@@ -2,6 +2,8 @@
 
 #include "glaze/glaze.hpp"
 
+#include <optional>
+
 #if __has_include("tsl/htrie_map.h")
 #include "tsl/htrie_map.h"
 #include "glz-util/tsl-hat-trie.hpp"
@@ -97,5 +99,23 @@ TEST_CASE("glaze wrapper write_json for htrie map") {
   REQUIRE(!ec);
   REQUIRE(output.find("\"123\":\"hello\"") != std::string::npos);
   REQUIRE(output.find("\"987\":\"world\"") != std::string::npos);
+
+  output.clear();
+  auto const pretty_ec = glz::write<glz::opts{.prettify = true}>(target, output);
+  REQUIRE(!pretty_ec);
+  REQUIRE(output.starts_with("{\n"));
+  REQUIRE(output.ends_with("\n}"));
+#endif
+}
+
+TEST_CASE("glaze wrapper write_json for htrie map skips all null values cleanly") {
+#if __has_include("tsl/htrie_map.h")
+  auto target = glz_util::htrie_map_wrapper<char, std::optional<int>>{};
+  target.raw().insert_ks("a", 1, std::optional<int>{});
+
+  auto output = std::string{};
+  auto const ec = glz::write<glz::opts{.skip_null_members = true, .prettify = true}>(target, output);
+  REQUIRE(!ec);
+  REQUIRE(output == "{}");
 #endif
 }

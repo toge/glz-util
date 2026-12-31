@@ -3,7 +3,6 @@
 
 #include <concepts>
 #include <cstddef>
-#include <utility>
 #include <vector>
 
 #include "glaze/glaze.hpp"
@@ -153,10 +152,10 @@ struct zfp_json_traits<glz_util::zfp_array1_wrapper<Scalar, Codec, Index>> {
   using nested_vector_type = std::vector<scalar_type>;
 
   static auto read(wrapper_type& value, nested_vector_type const& data) -> void {
+    value.raw().resize(data.size());
     if (value.raw().rate() != value.configured_rate()) {
       value.raw().set_rate(value.configured_rate());
     }
-    value.raw().resize(data.size());
     value.raw().set(data.empty() ? nullptr : data.data());
     value.set_configured_rate(value.raw().rate());
   }
@@ -181,10 +180,10 @@ struct zfp_json_traits<glz_util::zfp_array2_wrapper<Scalar, Codec, Index>> {
                    nested_vector_type const& data,
                    glz::is_context auto&& ctx) -> void {
     if (data.empty()) {
+      value.raw().resize(0, 0);
       if (value.raw().rate() != value.configured_rate()) {
         value.raw().set_rate(value.configured_rate());
       }
-      value.raw().resize(0, 0);
       value.set_configured_rate(value.raw().rate());
       return;
     }
@@ -204,10 +203,10 @@ struct zfp_json_traits<glz_util::zfp_array2_wrapper<Scalar, Codec, Index>> {
       flat.insert(flat.end(), row.begin(), row.end());
     }
 
+    value.raw().resize(width, data.size());
     if (value.raw().rate() != value.configured_rate()) {
       value.raw().set_rate(value.configured_rate());
     }
-    value.raw().resize(width, data.size());
     value.raw().set(flat.empty() ? nullptr : flat.data());
     value.set_configured_rate(value.raw().rate());
   }
@@ -241,10 +240,10 @@ struct zfp_json_traits<glz_util::zfp_array3_wrapper<Scalar, Codec, Index>> {
                    nested_vector_type const& data,
                    glz::is_context auto&& ctx) -> void {
     if (data.empty()) {
+      value.raw().resize(0, 0, 0);
       if (value.raw().rate() != value.configured_rate()) {
         value.raw().set_rate(value.configured_rate());
       }
-      value.raw().resize(0, 0, 0);
       value.set_configured_rate(value.raw().rate());
       return;
     }
@@ -275,10 +274,10 @@ struct zfp_json_traits<glz_util::zfp_array3_wrapper<Scalar, Codec, Index>> {
       }
     }
 
+    value.raw().resize(width, height, data.size());
     if (value.raw().rate() != value.configured_rate()) {
       value.raw().set_rate(value.configured_rate());
     }
-    value.raw().resize(width, height, data.size());
     value.raw().set(flat.empty() ? nullptr : flat.data());
     value.set_configured_rate(value.raw().rate());
   }
@@ -317,10 +316,10 @@ struct zfp_json_traits<glz_util::zfp_array4_wrapper<Scalar, Codec, Index>> {
                    nested_vector_type const& data,
                    glz::is_context auto&& ctx) -> void {
     if (data.empty()) {
+      value.raw().resize(0, 0, 0, 0);
       if (value.raw().rate() != value.configured_rate()) {
         value.raw().set_rate(value.configured_rate());
       }
-      value.raw().resize(0, 0, 0, 0);
       value.set_configured_rate(value.raw().rate());
       return;
     }
@@ -362,10 +361,10 @@ struct zfp_json_traits<glz_util::zfp_array4_wrapper<Scalar, Codec, Index>> {
       }
     }
 
+    value.raw().resize(width, height, depth, data.size());
     if (value.raw().rate() != value.configured_rate()) {
       value.raw().set_rate(value.configured_rate());
     }
-    value.raw().resize(width, height, depth, data.size());
     value.raw().set(flat.empty() ? nullptr : flat.data());
     value.set_configured_rate(value.raw().rate());
   }
