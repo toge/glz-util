@@ -1,13 +1,15 @@
-#ifndef __GLZ_UTIL_ENV__
-#define __GLZ_UTIL_ENV__
+#ifndef GLZ_UTIL_ENV_HPP
+#define GLZ_UTIL_ENV_HPP
 
 #include <charconv>
+#include <concepts>
 #include <cstdlib>
 #include <cstring>
 #include <expected>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 
 #include "glaze/glaze.hpp"
@@ -57,14 +59,17 @@ template<typename T, std::size_t IDX>
 auto from_env(T& result) -> std::expected<void, std::string> {
   if constexpr (IDX < glz::reflect<T>::size) {
     auto const field_name = glz::reflect<T>::keys[IDX];
-    if (auto const env = getenv(field_name.data()); env != nullptr) {
-      auto const field_name_sv = std::string_view{field_name.data(), field_name.size()};
+    auto const field_name_sv = std::string_view{field_name.data(), field_name.size()};
+    auto const field_name_str = std::string{field_name_sv};
+    if (auto const env = getenv(field_name_str.c_str()); env != nullptr) {
       auto const env_sv = std::string_view{env};
       auto& value = get_field<T, IDX>(result);
       // std::from_chars は std::string への変換に対応していないので、std::string の場合は直接代入する
-      if constexpr (std::is_convertible_v<decltype(value), std::string>) {
-        value = env;
-      } else {
+      if constexpr (std::same_as<std::remove_cvref_t<decltype(value)>, std::string>) {
+        value.assign(env_sv);
+      } else if constexpr (requires(char const* first, char const* last) {
+                             std::from_chars(first, last, value);
+                           }) {
         auto const first = env_sv.data();
         auto const last = first + env_sv.size();
         auto const [ptr, ec] = std::from_chars(first, last, value);
@@ -74,6 +79,10 @@ auto from_env(T& result) -> std::expected<void, std::string> {
         if (ptr != last) {
           return std::unexpected(make_from_chars_trailing_characters_message(field_name_sv, env_sv));
         }
+      } else {
+        if (auto const ec = glz::read<glz::opts{}>(value, env_sv); ec) {
+          return std::unexpected(make_parse_error_message(field_name_sv, env_sv, glz::format_error(ec, env_sv)));
+        }
       }
     }
     return from_env<T, IDX + 1>(result);
@@ -82,23 +91,23 @@ auto from_env(T& result) -> std::expected<void, std::string> {
   return {};
 }
 
-template<auto Opts, typename T, std::size_t IDX>
+template<glz::opts Opts, typename T, std::size_t IDX>
 auto from_env(T& result) -> std::expected<void, std::string> {
   if constexpr (IDX < glz::reflect<T>::size) {
     auto const field_name = glz::reflect<T>::keys[IDX];
-    if (auto const env = getenv(field_name.data()); env != nullptr) {
-      auto const field_name_sv = std::string_view{field_name.data(), field_name.size()};
+    auto const field_name_sv = std::string_view{field_name.data(), field_name.size()};
+    auto const field_name_str = std::string{field_name_sv};
+    if (auto const env = getenv(field_name_str.c_str()); env != nullptr) {
       auto const env_sv = std::string_view{env};
       auto& value = get_field<T, IDX>(result);
-      // value が std::string に変換できる型の場合は、env の値をそのまま代入する
-      if constexpr (std::is_convertible_v<decltype(value), std::string>) {
+      if constexpr (std::same_as<std::remove_cvref_t<decltype(value)>, std::string>) {
         auto const env_size = env_sv.size();
         if (env_size >= 2 && env[0] == '"' && env[env_size - 1] == '"') {
           if (auto const ec = glz::read<Opts>(value, env_sv); ec) {
             return std::unexpected(make_parse_error_message(field_name_sv, env_sv, glz::format_error(ec, env_sv)));
           }
         } else {
-          value = env;
+          value.assign(env_sv);
         }
       } else {
         if (auto const ec = glz::read<Opts>(value, env_sv); ec) {
@@ -123,7 +132,7 @@ auto from_env() -> std::expected<T, std::string> {
   return result;
 }
 
-template<auto Opts, typename T>
+template<glz::opts Opts, typename T>
 auto from_env() -> std::expected<T, std::string> {
   T result{};
   if (auto status = internal::from_env<Opts, T, 0>(result); !status) {
@@ -134,4 +143,4 @@ auto from_env() -> std::expected<T, std::string> {
 
 }
 
-#endif /* __GLZ_UTIL_ENV__ */
+#endif /* GLZ_UTIL_ENV_HPP */

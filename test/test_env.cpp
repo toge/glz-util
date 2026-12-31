@@ -1,4 +1,6 @@
+#include <optional>
 #include <string>
+#include <vector>
 
 #include "glz-util/env.hpp"
 
@@ -149,4 +151,23 @@ TEST_CASE("glaze env error payload can be parsed as json") {
   REQUIRE(payload.env == "NUMBER_1");
   REQUIRE(payload.value == "abc");
   REQUIRE_FALSE(payload.detail.empty());
+}
+
+struct env_rich_struct {
+  bool               enabled = false;
+  std::optional<int> retry{};
+  std::vector<int>   values{};
+};
+
+TEST_CASE("glaze env parses bool optional and vector") {
+  setenv("enabled", "true", 1);
+  setenv("retry", "3", 1);
+  setenv("values", "[1,2,3]", 1);
+
+  auto const result = glz_util::from_env<env_rich_struct>();
+
+  REQUIRE(result.has_value());
+  REQUIRE(result->enabled);
+  REQUIRE(result->retry == 3);
+  REQUIRE(result->values == std::vector<int>{1, 2, 3});
 }

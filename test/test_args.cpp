@@ -219,4 +219,59 @@ TEST_CASE("glaze args json opts reports help_requested") {
   REQUIRE(result.error().message == "help requested");
 }
 
+TEST_CASE("glaze args does not treat option value as help flag") {
+  {
+    auto constexpr argv = std::array{"app", "--message", "-h"};
+    auto const result = glz_util::from_args<args_test_struct>(static_cast<int>(argv.size()), argv.data());
+    REQUIRE(result.has_value());
+    REQUIRE(result->message == "-h");
+  }
+  {
+    auto constexpr argv = std::array{"app", "--message", "--help"};
+    auto const result = glz_util::from_args<args_test_struct>(static_cast<int>(argv.size()), argv.data());
+    REQUIRE(result.has_value());
+    REQUIRE(result->message == "--help");
+  }
+}
+
+TEST_CASE("glaze args reports missing value for known option") {
+  auto constexpr argv = std::array{"app", "--port"};
+
+  auto const result = glz_util::from_args<args_test_struct>(static_cast<int>(argv.size()), argv.data());
+
+  REQUIRE_FALSE(result.has_value());
+  REQUIRE(result.error().kind == glz_util::ArgsErrorKind::parse_error);
+
+  args_error_payload payload{};
+  auto const ec = glz::read_json(payload, result.error().message);
+  REQUIRE_FALSE(ec);
+  REQUIRE(payload.key == "port");
+  REQUIRE(payload.detail == "missing value");
+}
+
+TEST_CASE("glaze args supports bool flag without value") {
+  {
+    auto constexpr argv = std::array{"app", "--enabled"};
+    auto const result = glz_util::from_args<args_test_struct>(static_cast<int>(argv.size()), argv.data());
+    REQUIRE(result.has_value());
+    REQUIRE(result->enabled);
+  }
+  {
+    auto constexpr argv = std::array{"app", "--enabled", "--port", "7"};
+    auto const result = glz_util::from_args<args_test_struct>(static_cast<int>(argv.size()), argv.data());
+    REQUIRE(result.has_value());
+    REQUIRE(result->enabled);
+    REQUIRE(result->port == 7);
+  }
+}
+
+TEST_CASE("glaze args stops option parsing at double dash") {
+  auto constexpr argv = std::array{"app", "--port", "5", "--", "--help"};
+
+  auto const result = glz_util::from_args<args_test_struct>(static_cast<int>(argv.size()), argv.data());
+
+  REQUIRE(result.has_value());
+  REQUIRE(result->port == 5);
+}
+
 #endif
