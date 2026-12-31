@@ -61,7 +61,7 @@ auto from_env(T& result) -> std::expected<void, std::string> {
     auto const field_name = glz::reflect<T>::keys[IDX];
     auto const field_name_sv = std::string_view{field_name.data(), field_name.size()};
     auto const field_name_str = std::string{field_name_sv};
-    if (auto const env = getenv(field_name_str.c_str()); env != nullptr) {
+    if (auto const env = std::getenv(field_name_str.c_str()); env != nullptr) {
       auto const env_sv = std::string_view{env};
       auto& value = get_field<T, IDX>(result);
       // std::from_chars は std::string への変換に対応していないので、std::string の場合は直接代入する
@@ -97,7 +97,7 @@ auto from_env(T& result) -> std::expected<void, std::string> {
     auto const field_name = glz::reflect<T>::keys[IDX];
     auto const field_name_sv = std::string_view{field_name.data(), field_name.size()};
     auto const field_name_str = std::string{field_name_sv};
-    if (auto const env = getenv(field_name_str.c_str()); env != nullptr) {
+    if (auto const env = std::getenv(field_name_str.c_str()); env != nullptr) {
       auto const env_sv = std::string_view{env};
       auto& value = get_field<T, IDX>(result);
       if constexpr (std::same_as<std::remove_cvref_t<decltype(value)>, std::string>) {

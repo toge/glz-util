@@ -263,6 +263,18 @@ TEST_CASE("glaze args supports bool flag without value") {
     REQUIRE(result->enabled);
     REQUIRE(result->port == 7);
   }
+  {
+    auto constexpr argv = std::array{"app", "--enabled", "TRUE"};
+    auto const result = glz_util::from_args<args_test_struct>(static_cast<int>(argv.size()), argv.data());
+    REQUIRE(result.has_value());
+    REQUIRE(result->enabled);
+  }
+  {
+    auto constexpr argv = std::array{"app", "--enabled", "False"};
+    auto const result = glz_util::from_args<args_test_struct>(static_cast<int>(argv.size()), argv.data());
+    REQUIRE(result.has_value());
+    REQUIRE_FALSE(result->enabled);
+  }
 }
 
 TEST_CASE("glaze args stops option parsing at double dash") {

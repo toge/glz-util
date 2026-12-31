@@ -151,16 +151,12 @@ auto find_field_index(std::string_view key) -> std::optional<std::size_t> {
   return std::nullopt;
 }
 
-template <typename T, std::size_t IDX = 0>
+template <typename T>
 auto field_key(std::size_t index) -> std::string_view {
-  if constexpr (IDX < glz::reflect<T>::size) {
-    if (index == IDX) {
-      auto const field_name = glz::reflect<T>::keys[IDX];
-      return std::string_view{field_name.data(), field_name.size()};
-    }
-    return field_key<T, IDX + 1>(index);
+  if (index < glz::reflect<T>::size) {
+    auto const field_name = glz::reflect<T>::keys[index];
+    return std::string_view{field_name.data(), field_name.size()};
   }
-
   return {};
 }
 
@@ -201,19 +197,14 @@ auto collect_values(int argc, char const* const* argv) -> collect_result<T> {
     return result;
   }
 
-  bool options_ended = false;
   for (auto i = 1; i < argc; ++i) {
     if (argv[i] == nullptr) {
       continue;
     }
 
     auto const current = std::string_view{argv[i]};
-    if (!options_ended && current == "--") {
-      options_ended = true;
-      continue;
-    }
-    if (options_ended) {
-      continue;
+    if (current == "--") {
+      break;
     }
 
     if (current == "--help" || current == "-h") {
@@ -239,8 +230,13 @@ auto collect_values(int argc, char const* const* argv) -> collect_result<T> {
     if (is_bool_field<T>(*field_index)) {
       if (i + 1 < argc && argv[i + 1] != nullptr) {
         auto const next = std::string_view{argv[i + 1]};
-        if (equals_case_insensitive(next, "true") || equals_case_insensitive(next, "false")) {
-          result.values[*field_index] = next;
+        if (equals_case_insensitive(next, "true")) {
+          result.values[*field_index] = "true";
+          ++i;
+          continue;
+        }
+        if (equals_case_insensitive(next, "false")) {
+          result.values[*field_index] = "false";
           ++i;
           continue;
         }
@@ -280,7 +276,7 @@ concept from_chars_readable = requires(char const* first, char const* last, T& v
 template <typename Value>
 auto parse_plain_value(std::string_view field_name, std::string_view raw, Value& value)
   -> std::expected<void, ArgsError> {
-  if constexpr (std::is_convertible_v<decltype(value), std::string>) {
+  if constexpr (std::same_as<std::remove_cvref_t<decltype(value)>, std::string>) {
     value = raw;
     return {};
   } else if constexpr (from_chars_readable<std::remove_cvref_t<Value>>) {
@@ -305,7 +301,7 @@ auto parse_plain_value(std::string_view field_name, std::string_view raw, Value&
 template <glz::opts Opts, typename Value>
 auto parse_opts_value(std::string_view field_name, std::string_view raw, Value& value)
   -> std::expected<void, ArgsError> {
-  if constexpr (std::is_convertible_v<decltype(value), std::string>) {
+  if constexpr (std::same_as<std::remove_cvref_t<decltype(value)>, std::string>) {
     if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') {
       if (auto const ec = glz::read<Opts>(value, raw); ec) {
         return std::unexpected(make_parse_error(field_name, raw, glz::format_error(ec, raw)));

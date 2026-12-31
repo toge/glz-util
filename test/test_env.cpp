@@ -11,6 +11,9 @@
 inline int setenv(const char* name, const char* value, int) {
   return _putenv_s(name, value);
 }
+inline void unsetenv(const char* name) {
+  _putenv_s(name, "");
+}
 #endif
 
 struct test_struct {
@@ -170,6 +173,10 @@ TEST_CASE("glaze env parses bool optional and vector") {
   REQUIRE(result->enabled);
   REQUIRE(result->retry == 3);
   REQUIRE(result->values == std::vector<int>{1, 2, 3});
+
+  unsetenv("enabled");
+  unsetenv("retry");
+  unsetenv("values");
 }
 
 struct env_reflectable_struct {
@@ -186,4 +193,7 @@ TEST_CASE("glaze env supports reflectable struct without meta") {
   REQUIRE(result.has_value());
   REQUIRE(result->number == 42);
   REQUIRE(result->message == "hello");
+
+  unsetenv("number");
+  unsetenv("message");
 }
